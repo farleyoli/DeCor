@@ -444,6 +444,106 @@ public class MainContainer extends JFrame {
         }).start();
     }
 
+    private static final String CLEAN_ANKI_IMAGES_TITLE = "Clean unused images in Anki";
+
+    // Removes DeCor images from Anki's media folder for books that have no cards left in Anki.
+    // Reading Anki happens off the EDT; nothing is deleted unless both media and cards were read successfully.
+    private void cleanUnusedAnkiImages() {
+        AnkiConnectHandler handler = AnkiConnectHandler.getInstance(pdfManager.getPdfHash());
+        setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
+        new Thread(() -> {
+            AnkiMediaCleaner.Plan plan = null;
+            Map<String, String> names = null;
+            String error = null;
+            if (!handler.isConnected()) {
+                error = "Cannot connect to Anki.\nMake sure Anki is running and the AnkiConnect plugin is installed.";
+            } else {
+                try {
+                    plan = AnkiMediaCleaner.plan(handler.getMediaFileNames("*.jpg"), handler.getAllCardKeys());
+                    names = AnkiMediaCleaner.localBookNames(GlobalConfig.getPdfFolder(), GlobalConfig.getImageFolder());
+                } catch (IOException ex) {
+                    error = "Could not read the media and cards in Anki, so nothing was deleted.\n" + ex.getMessage();
+                }
+            }
+            final AnkiMediaCleaner.Plan finalPlan = plan;
+            final Map<String, String> finalNames = names;
+            final String finalError = error;
+            SwingUtilities.invokeLater(() -> {
+                setCursor(Cursor.getDefaultCursor());
+                if (finalError != null) {
+                    JOptionPane.showMessageDialog(this, finalError, CLEAN_ANKI_IMAGES_TITLE, JOptionPane.ERROR_MESSAGE);
+                    return;
+                }
+                confirmAndDeleteUnusedAnkiImages(handler, finalPlan, finalNames);
+            });
+        }).start();
+    }
+
+    private void confirmAndDeleteUnusedAnkiImages(AnkiConnectHandler handler, AnkiMediaCleaner.Plan plan,
+                                                  Map<String, String> names) {
+        if (plan.isEmpty()) {
+            JOptionPane.showMessageDialog(this, String.format(
+                    "No unused DeCor images found in Anki.\nAll %d DeCor images belong to the %d books that still have cards.",
+                    plan.keptImages, plan.keptBooks), CLEAN_ANKI_IMAGES_TITLE, JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+
+        java.util.List<String> files = plan.filesToDelete();
+        StringBuilder bookList = new StringBuilder();
+        for (Map.Entry<String, java.util.List<String>> e : plan.unusedImagesByBook.entrySet()) {
+            String key = e.getKey();
+            String name = names.getOrDefault(key, "Unknown book, PDF no longer in DeCor (id ..." + key.substring(key.length() - 8) + ")");
+            bookList.append(String.format("%5d images   %s%n", e.getValue().size(), name));
+        }
+        JTextArea area = new JTextArea(bookList.toString().stripTrailing());
+        area.setEditable(false);
+        area.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+        JScrollPane listPane = new JScrollPane(area);
+        listPane.setPreferredSize(new Dimension(560, Math.min(260, 24 + 17 * plan.unusedImagesByBook.size())));
+
+        JPanel panel = new JPanel(new BorderLayout(0, 8));
+        panel.add(new JLabel(String.format("<html>These %d books have images in Anki but no cards there anymore.<br>"
+                + "Delete their <b>%d images</b> from Anki?<br>"
+                + "Images of the %d books that still have cards (%d images) are kept.</html>",
+                plan.unusedImagesByBook.size(), files.size(), plan.keptBooks, plan.keptImages)), BorderLayout.NORTH);
+        panel.add(listPane, BorderLayout.CENTER);
+        panel.add(new JLabel("<html>Images are moved to Anki's media trash (Tools &rarr; Check Media &rarr; Restore Deleted to undo).<br>"
+                + "If you sync one of these books from DeCor again, its images are uploaded again.</html>"), BorderLayout.SOUTH);
+
+        int result = JOptionPane.showConfirmDialog(this, panel, CLEAN_ANKI_IMAGES_TITLE,
+                JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+        if (result != JOptionPane.YES_OPTION)
+            return;
+
+        setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
+        new Thread(() -> {
+            int deleted = 0;
+            String firstError = null;
+            for (String file : files) {
+                try {
+                    handler.deleteMediaFile(file);
+                    deleted++;
+                } catch (IOException ex) {
+                    if (firstError == null)
+                        firstError = ex.getMessage();
+                }
+            }
+            final int finalDeleted = deleted;
+            final String finalError = firstError;
+            SwingUtilities.invokeLater(() -> {
+                setCursor(Cursor.getDefaultCursor());
+                if (finalError == null) {
+                    JOptionPane.showMessageDialog(this, String.format("Deleted %d unused images from Anki.", finalDeleted),
+                            CLEAN_ANKI_IMAGES_TITLE, JOptionPane.INFORMATION_MESSAGE);
+                } else {
+                    JOptionPane.showMessageDialog(this, String.format("Deleted %d of %d images from Anki.\n%d failed: %s",
+                            finalDeleted, files.size(), files.size() - finalDeleted, finalError),
+                            CLEAN_ANKI_IMAGES_TITLE, JOptionPane.WARNING_MESSAGE);
+                }
+            });
+        }).start();
+    }
+
     private void deletePdfAndData() {
         int result = JOptionPane.showConfirmDialog(this,
                 "Delete \"" + pdfName + "\" and all its images and deck data?\nThis cannot be undone.",
@@ -491,8 +591,11 @@ public class MainContainer extends JFrame {
         JMenu editMenu = new JMenu("Action");
         JMenuItem saveItem = new JMenuItem("Save");
         JMenuItem saveAndSyncItem = new JMenuItem("Save and sync with Anki");
+        JMenuItem cleanAnkiImagesItem = new JMenuItem("Clean unused images in Anki...");
         editMenu.add(saveItem);
         editMenu.add(saveAndSyncItem);
+        editMenu.addSeparator();
+        editMenu.add(cleanAnkiImagesItem);
 
         JMenu settingsMenu = new JMenu("Settings");
         JMenuItem deckNameItem = new JMenuItem("Anki deck name...");
@@ -565,6 +668,10 @@ public class MainContainer extends JFrame {
 
         saveAndSyncItem.addActionListener(e -> {
             saveAndSyncAnki();
+        });
+
+        cleanAnkiImagesItem.addActionListener(e -> {
+            cleanUnusedAnkiImages();
         });
 
         setJMenuBar(menuBar);

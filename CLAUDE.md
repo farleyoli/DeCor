@@ -39,6 +39,7 @@ All source is in `src/main/java/fso/decor/`. Key classes and their roles:
 - **Deck** — In-memory card store. Loaded from and saved to `{pdfHash}.deck` in the images folder. Serialization uses `‽` as a field delimiter.
 - **Card** — A flashcard with `front`, `back`, `beginningPage`, `beginningPercentage`, `endPage`, `endPercentage`, and `id`. Cards spanning multiple pages are tracked on each page.
 - **AnkiConnectHandler** — HTTP client for the AnkiConnect API at `http://127.0.0.1:8765`. Creates the "DeCor" Anki model (using templates in `src/main/resources/`), creates decks, transfers media files, and adds new cards.
+- **AnkiMediaCleaner** — Decides which DeCor images in Anki's media folder are unused (their book/PDF hash has no note with a matching `cardKey`). Backs *Action → Clean unused images in Anki...*.
 - **BookState** — Tracks whether the user has made the first click (start of card region) and stores its coordinates.
 - **PageMouseListener** — Handles mouse clicks on a `Page` to initiate card creation (first click sets start, second click opens `QuestionTextField` dialog).
 - **GlobalConfig** — Static config/path resolver. OS-specific data dirs: Linux `~/.local/share/DeCor/`, Windows `%LOCALAPPDATA%/DeCor/`, macOS `~/Library/Application Support/DeCor/`. Contains `pdf-files/` and `images/` subdirectories. Per-PDF settings are cached per hash; the Anki deck name (default: PDF filename) is persisted in `images/{hash}.deckname`. Has a `isTest` flag that redirects to isolated test directories.
@@ -55,3 +56,5 @@ All source is in `src/main/java/fso/decor/`. Key classes and their roles:
 ## Anki Integration
 
 AnkiConnect must be running (Anki open with the plugin installed) for sync to work. The "DeCor" note type is auto-created on first sync using the HTML/CSS templates in `src/main/resources/`. The deck name defaults to the PDF filename (without `.pdf`) but can be changed per PDF via Settings → Anki deck name; the choice is persisted in `images/{hash}.deckname`. Image filenames sent to Anki are truncated to the last 50 characters (Anki limitation).
+
+Page images are never referenced literally in note fields: the card template builds their names in JavaScript from the `cardKey` field (`{pdfHash}_{cardId}`). Anki's own *Check Media → Delete Unused* therefore treats every DeCor page image as unused and must not be used on them; *Action → Clean unused images in Anki...* removes only images of books that have no notes left (AnkiConnect moves them to Anki's media trash). Question-crop images (`{hash}_q_{timestamp}.jpg`) are referenced literally via `<img src>` in the front field.

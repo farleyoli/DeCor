@@ -51,6 +51,76 @@ public class AnkiConnectHandler {
         }
     }
 
+    /**
+     * Sends one AnkiConnect request and returns its "result". Throws if Anki can't be reached or reports
+     * an error, so callers never mistake a failed request for an empty result.
+     */
+    private Object invoke(String action, JSONObject params) throws IOException {
+        JSONObject body = new JSONObject().put("action", action).put("version", 6);
+        if (params != null)
+            body.put("params", params);
+        try {
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(new URI(address))
+                    .headers("Content-Type", "text/plain;charset=UTF-8")
+                    .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
+                    .build();
+            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            JSONObject jo = new JSONObject(response.body());
+            if (!jo.has("error") || !jo.isNull("error"))
+                throw new IOException("AnkiConnect " + action + " failed: " + jo.opt("error"));
+            return jo.opt("result");
+        } catch (URISyntaxException e) {
+            throw new IOException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while calling AnkiConnect " + action, e);
+        } catch (org.json.JSONException e) {
+            throw new IOException("Unexpected AnkiConnect response to " + action, e);
+        }
+    }
+
+    /** Names of all files in Anki's media folder matching a glob pattern such as "*.jpg". */
+    public List<String> getMediaFileNames(String pattern) throws IOException {
+        Object result = invoke("getMediaFilesNames", new JSONObject().put("pattern", pattern));
+        if (!(result instanceof JSONArray))
+            throw new IOException("Unexpected AnkiConnect response to getMediaFilesNames");
+        List<String> names = new ArrayList<>();
+        for (Object o : (JSONArray) result)
+            names.add(o.toString());
+        return names;
+    }
+
+    /** The cardKey field of every note in Anki that has one, i.e. every DeCor note, whatever its note type. */
+    public List<String> getAllCardKeys() throws IOException {
+        Object found = invoke("findNotes", new JSONObject().put("query", "cardKey:_*"));
+        if (!(found instanceof JSONArray))
+            throw new IOException("Unexpected AnkiConnect response to findNotes");
+        JSONArray ids = (JSONArray) found;
+        List<String> cardKeys = new ArrayList<>();
+        int chunkSize = 500;
+        for (int start = 0; start < ids.length(); start += chunkSize) {
+            JSONArray chunk = new JSONArray();
+            for (int i = start; i < Math.min(ids.length(), start + chunkSize); i++)
+                chunk.put(ids.get(i));
+            Object infos = invoke("notesInfo", new JSONObject().put("notes", chunk));
+            if (!(infos instanceof JSONArray) || ((JSONArray) infos).length() != chunk.length())
+                throw new IOException("Unexpected AnkiConnect response to notesInfo");
+            for (Object info : (JSONArray) infos) {
+                JSONObject fields = info instanceof JSONObject ? ((JSONObject) info).optJSONObject("fields") : null;
+                JSONObject cardKey = fields == null ? null : fields.optJSONObject("cardKey");
+                if (cardKey != null)
+                    cardKeys.add(cardKey.optString("value", ""));
+            }
+        }
+        return cardKeys;
+    }
+
+    /** Deletes a file from Anki's media folder (AnkiConnect moves it to Anki's media trash). */
+    public void deleteMediaFile(String fileName) throws IOException {
+        invoke("deleteMediaFile", new JSONObject().put("filename", fileName));
+    }
+
     public void addCard(String requestString) {
         try {
             HttpRequest request = HttpRequest.newBuilder()

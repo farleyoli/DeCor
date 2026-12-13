@@ -16,6 +16,8 @@
 * Throttle change event
 
 # DONE
+* Clean unused DeCor images from Anki (Action → Clean unused images in Anki...)
+* Fix garbled fonts caused by rendering pages concurrently
 * Write Github README
 * Release Version 1
 * Create card directly, instead of having to press ctrl+A

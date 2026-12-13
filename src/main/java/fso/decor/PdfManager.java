@@ -124,6 +124,15 @@ public class PdfManager {
         return hash;
     }
 
+    /** SHA-512 of a file as lowercase hex, the same hash DeCor uses to identify PDFs. */
+    public static String sha512Of(File f) throws IOException {
+        try {
+            return hashFile("SHA-512", f);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private static String hashFile(String algorithm, File f) throws IOException, NoSuchAlgorithmException {
         // https://stackoverflow.com/questions/304268/getting-a-files-md5-checksum-in-java
         MessageDigest md = MessageDigest.getInstance(algorithm);
