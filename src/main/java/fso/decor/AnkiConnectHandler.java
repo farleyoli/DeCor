@@ -13,9 +13,10 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class AnkiConnectHandler {
-    private static final HashMap<String, AnkiConnectHandler> map = new HashMap<>();
+    private static final Map<String, AnkiConnectHandler> map = new ConcurrentHashMap<>();
     private final String pdfHash;
 
     private String deckName = "";
@@ -25,8 +26,9 @@ public class AnkiConnectHandler {
     private final String address = "http://127.0.0.1:8765";
 
     public static AnkiConnectHandler getInstance(String hash) {
-        map.putIfAbsent(hash, new AnkiConnectHandler(hash));
-        return map.get(hash);
+        // computeIfAbsent only constructs a handler (and its HttpClient, which owns a thread) when none exists;
+        // putIfAbsent(hash, new ...) built a new one on every call, leaking a client each time.
+        return map.computeIfAbsent(hash, AnkiConnectHandler::new);
     }
 
     public AnkiConnectHandler(String hash) {
