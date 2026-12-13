@@ -251,9 +251,21 @@ public class MainContainer extends JFrame {
 
     private void setKeybindings() {
         setActions();
-        // Window-wide rather than only while the scroll pane has focus: the window is built off the EDT, and
-        // Java sometimes activates it without giving any component focus, which silently disabled these keys.
+        // All keys are window-wide rather than only while the scroll pane has focus: the window is built off the
+        // EDT, and Java sometimes activates it without giving any component focus, which silently disabled them.
         InputMap im = scrollPane.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
+
+        // The look and feel's own scrolling keys (arrows, Page Up/Down, Ctrl+Home/End) normally only work while
+        // focus is inside the scroll pane, so make them window-wide as well, plus plain Home/End.
+        InputMap lafScrollKeys = scrollPane.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
+        KeyStroke[] lafStrokes = lafScrollKeys.allKeys();
+        if (lafStrokes != null) {
+            for (KeyStroke stroke : lafStrokes)
+                im.put(stroke, lafScrollKeys.get(stroke));
+        }
+        im.put(KeyStroke.getKeyStroke(KeyEvent.VK_HOME, 0), "scrollHome");
+        im.put(KeyStroke.getKeyStroke(KeyEvent.VK_END, 0), "scrollEnd");
+
         im.put(KeyStroke.getKeyStroke(KeyEvent.VK_J, 0), "move unit down");
         im.put(KeyStroke.getKeyStroke(KeyEvent.VK_K, 0), "move unit up");
         im.put(KeyStroke.getKeyStroke(KeyEvent.VK_D, 0), "move down");
