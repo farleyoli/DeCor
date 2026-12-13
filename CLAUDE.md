@@ -22,7 +22,7 @@ DeCor is a Java Swing desktop app for creating Anki flashcards directly from PDF
 ./gradlew customFatJar
 ```
 
-**Always update the runnable JAR after code changes:** the user runs DeCor from `DeCor.jar` in the project root (untracked). After every change to the code, run `./gradlew customFatJar` and copy `build/libs/DeCor-1.0.jar` to `./DeCor.jar`, so the JAR they launch includes the change.
+**How the user launches DeCor:** the `DeCor` command (`/usr/bin/DeCor` → `~/Documents/programming/scripts/deCor.xsh`) runs `cd ~/Documents/programming/DeCor && ./gradlew run`, i.e. straight from source, not from a JAR. Code changes take effect the next time DeCor is launched; no JAR needs rebuilding or copying. An instance that is already running keeps the old code until it is restarted.
 
 **Important:** The app must be run from the project root directory — `AnkiConnectHandler` reads resource files via relative paths like `./src/main/resources/styling.css`.
 
