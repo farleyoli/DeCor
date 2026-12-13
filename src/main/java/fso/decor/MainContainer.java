@@ -251,7 +251,9 @@ public class MainContainer extends JFrame {
 
     private void setKeybindings() {
         setActions();
-        InputMap im = scrollPane.getInputMap();
+        // Window-wide rather than only while the scroll pane has focus: the window is built off the EDT, and
+        // Java sometimes activates it without giving any component focus, which silently disabled these keys.
+        InputMap im = scrollPane.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
         im.put(KeyStroke.getKeyStroke(KeyEvent.VK_J, 0), "move unit down");
         im.put(KeyStroke.getKeyStroke(KeyEvent.VK_K, 0), "move unit up");
         im.put(KeyStroke.getKeyStroke(KeyEvent.VK_D, 0), "move down");
