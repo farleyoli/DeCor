@@ -1,7 +1,9 @@
 package fso.decor;
 
 import javax.swing.*;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Set;
@@ -12,6 +14,7 @@ public class Book extends JPanel {
     private final BookState state;
     private final HashMap<Integer, Page> idToPage;
     private PdfManager pdfManager;
+    private double zoom = 1.0;
 
     public Book(String pdfHash) {
         deck = new Deck(pdfHash);
@@ -28,18 +31,43 @@ public class Book extends JPanel {
         return lastPage;
     }
 
-    public void addBlankPage(int startPage, PdfManager pdfManager) {
+    // Page images are loaded by MainContainer for the pages near the visible area.
+    public void addBlankPage(PdfManager pdfManager) {
         this.pdfManager = pdfManager;
         Page page = new Page(lastPage, this);
         idToPage.put(lastPage, page);
         lastPage++;
         add(page);
-        if (startPage - 6 < lastPage && lastPage < startPage + 6)
-            page.showImage();
     }
 
-    public void addBlankPage(PdfManager pdfManager) {
-        addBlankPage(1, pdfManager);
+    public double getZoom() {
+        return zoom;
+    }
+
+    /** Resizes every page to the given zoom (1.0 = page images at their rendered size). EDT only. */
+    public void setZoom(double zoom) {
+        this.zoom = zoom;
+        for (Page page : getPages())
+            page.setZoom(zoom);
+        revalidate();
+        repaint();
+    }
+
+    /** All pages, in order. */
+    public List<Page> getPages() {
+        List<Page> pages = new ArrayList<>();
+        for (int id = 1; id < lastPage; id++)
+            pages.add(idToPage.get(id));
+        return pages;
+    }
+
+    /** The page whose vertical extent contains y (in this component's coordinates), or null. */
+    public Page getPageAt(int y) {
+        for (Page page : getPages()) {
+            if (y >= page.getY() && y < page.getY() + page.getHeight())
+                return page;
+        }
+        return null;
     }
 
     public Deck getDeck() {

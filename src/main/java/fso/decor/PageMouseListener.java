@@ -49,7 +49,9 @@ public class PageMouseListener implements MouseListener {
     private void handleRightClick(MouseEvent e) {
         switch (state.getState()) {
             case READY -> {
-                state.startImageSelection(e.getX(), e.getY(), page.getPageNumber());
+                // Stored in page-image pixels, so the selection stays right if the zoom changes in between.
+                Point start = page.toImagePoint(e.getPoint());
+                state.startImageSelection(start.x, start.y, page.getPageNumber());
                 page.repaintLabel();
             }
             case WAIT_IMAGE_END -> {
@@ -67,7 +69,8 @@ public class PageMouseListener implements MouseListener {
                 state.finishImageSelection();
 
                 try {
-                    File imageFile = cropAndSaveImage(e.getX(), e.getY(), endPageNum);
+                    Point end = page.toImagePoint(e.getPoint());
+                    File imageFile = cropAndSaveImage(end.x, end.y, endPageNum);
                     if (imageFile != null) {
                         state.setImageQuestionFile(imageFile);
                     }
@@ -88,6 +91,7 @@ public class PageMouseListener implements MouseListener {
         }
     }
 
+    // All coordinates are in page-image pixels (see Page.toImagePoint).
     private File cropAndSaveImage(int endX, int endY, int endPageNum) throws IOException {
         int startX = state.getImageStartX();
         int startY = state.getImageStartY();

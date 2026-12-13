@@ -1,13 +1,13 @@
 package fso.decor;
 
 import javax.swing.*;
-import javax.swing.event.ChangeEvent;
-import javax.swing.event.ChangeListener;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
 import java.awt.*;
 import java.awt.event.ActionEvent;
+import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseWheelListener;
 import java.io.*;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
@@ -24,9 +24,9 @@ public class MainContainer extends JFrame {
 
     final private int scrollPaneMouseIncrement = 18;
     private String pdfName = "";
-    private int maxPositionOfPage;
     private JLabel ankiStatusLabel;
     private JLabel sessionCardCountLabel;
+    private JLabel zoomLabel;
     private JLabel imageQuestionLabel;
 
     public MainContainer() {
@@ -70,8 +70,9 @@ public class MainContainer extends JFrame {
         setSize(1366, 768);
         setVisible(true);
         addListenersForRendering();
+        installZoomControls();
         scrollToLastMarkedPage();
-        getPageToPosition();
+        updateVisiblePages();
 
         updateAnkiStatus();
         Timer ankiTimer = new Timer(10000, e -> updateAnkiStatus());
@@ -145,78 +146,103 @@ public class MainContainer extends JFrame {
         view.setViewPosition(p);
     }
 
-    private Map<Integer, Integer> getPageToPosition() {
-        Map<Integer, Integer> ret = new HashMap<>();
-        int maxPositionOfPage = -1;
-        for (int id : book.getIdsSet()) {
-            int pageStep = GlobalConfig.getPageStep();
-            int pos = (int) Math.round(book.getPageById(id).getLocation().getY() / pageStep) * pageStep;
-            ret.put(pos, id);
-            if (pos > maxPositionOfPage)
-                maxPositionOfPage = pos;
-        }
-        this.maxPositionOfPage = maxPositionOfPage;
-        return ret;
+    private void addListenersForRendering() {
+        scrollPane.getViewport().addChangeListener(e -> updateVisiblePages());
     }
 
-    // TODO: verify if there isn't a better kind of event to use here
-    private void addListenersForRendering() {
-        int pageStep = GlobalConfig.getPageStep();
-        int imageFileBufferSize = GlobalConfig.getImageFileBufferSize();
-        Map<Integer, Integer> positions = getPageToPosition();
-        JViewport view = scrollPane.getViewport();
-        view.addChangeListener(new ChangeListener() {
-            @Override
-            public void stateChanged(ChangeEvent e) {
-                int position = Math.round(view.getViewPosition().y / pageStep) * pageStep;
-
-                // TODO: this looks okay now, but check that the multi-threading logic is working well better later
-
-                // show pages
-                for (int i = position - imageFileBufferSize * pageStep;
-                     i <= maxPositionOfPage && i <= position + imageFileBufferSize * pageStep;
-                     i += pageStep)
-                {
-                    if (positions.containsKey(i)) {
-                        Page p = book.getPageById(positions.get(i));
-                        // System.out.println("Before check");  // DEBUG
-                        if (p != null && p.isBlank()) {
-                            // if I don't spawn new threads, scrolling is blocked when these are running
-                            new Thread(() -> {
-                                // System.out.println("After check");  // DEBUG
-                                p.showImage();
-                            }).start();
-                        }
-                    }
-                }
-                
-                // hide pages after
-                for (int i = position + (imageFileBufferSize + 1) * pageStep;
-                     i <= maxPositionOfPage && i <= position + (3 * imageFileBufferSize + 1) * pageStep;
-                     i += pageStep)
-                {
-                    if (positions.containsKey(i)) {
-                        Page p = book.getPageById(positions.get(i));
-                        if (p != null && !p.isBlank()) {
-                            p.hideImage();
-                        }
-                    }
-                }
-
-                // hide pages before
-                for (int i = position - (imageFileBufferSize + 1) * pageStep;
-                     i >= 0 && i >= position - (3 * imageFileBufferSize + 1) * pageStep;
-                     i -= pageStep)
-                {
-                    if (positions.containsKey(i)) {
-                        Page p = book.getPageById(positions.get(i));
-                        if (p != null && !p.isBlank()) {
-                            p.hideImage();
-                        }
-                    }
-                }
+    // Loads the images of the pages near the visible area and frees those far from it. The margins are the
+    // configured buffer at 100% zoom (about two pages on either side) and scale with the zoom.
+    private void updateVisiblePages() {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(this::updateVisiblePages);
+            return;
+        }
+        Rectangle view = scrollPane.getViewport().getViewRect();
+        double zoom = book.getZoom();
+        int showMargin = (int) (GlobalConfig.getImageFileBufferSize() * GlobalConfig.getPageStep() * zoom);
+        int hideMargin = showMargin + (int) (GlobalConfig.getPageStep() * zoom);
+        for (Page page : book.getPages()) {
+            int top = page.getY();
+            int bottom = top + page.getHeight();
+            if (bottom >= view.y - showMargin && top <= view.y + view.height + showMargin) {
+                page.showImage();
+            } else if (!page.isBlank() && (bottom < view.y - hideMargin || top > view.y + view.height + hideMargin)) {
+                page.hideImage();
             }
+        }
+    }
+
+    private static final double MIN_ZOOM = 0.25;
+    private static final double MAX_ZOOM = 3.0;
+    private static final double ZOOM_STEP = 1.1;  // per mouse-wheel notch or key press
+
+    // Ctrl + mouse wheel zooms around the mouse pointer; the wheel without Ctrl scrolls as before.
+    private void installZoomControls() {
+        MouseWheelListener[] scrollListeners = scrollPane.getMouseWheelListeners();
+        for (MouseWheelListener listener : scrollListeners)
+            scrollPane.removeMouseWheelListener(listener);
+        scrollPane.addMouseWheelListener(e -> {
+            if (!e.isControlDown()) {
+                for (MouseWheelListener listener : scrollListeners)
+                    listener.mouseWheelMoved(e);
+                return;
+            }
+            double rotation = e.getPreciseWheelRotation();
+            if (rotation != 0) {
+                Point inViewport = SwingUtilities.convertPoint(scrollPane, e.getPoint(), scrollPane.getViewport());
+                setZoom(book.getZoom() * Math.pow(ZOOM_STEP, -rotation), inViewport);
+            }
+            e.consume();
         });
+    }
+
+    /**
+     * Zooms so that the point of the page under {@code anchor} (in viewport coordinates; the middle of the
+     * viewport if null) stays where it is on screen.
+     */
+    private void setZoom(double requestedZoom, Point anchor) {
+        double oldZoom = book.getZoom();
+        double newZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, requestedZoom));
+        if (Math.abs(newZoom - oldZoom) < 1e-6)
+            return;
+
+        JViewport viewport = scrollPane.getViewport();
+        Rectangle view = viewport.getViewRect();
+        if (anchor == null || anchor.x < 0 || anchor.y < 0 || anchor.x >= view.width || anchor.y >= view.height)
+            anchor = new Point(view.width / 2, view.height / 2);
+
+        // Remember the anchored point as a position in page-image pixels of the page under it.
+        int anchorX = view.x + anchor.x;
+        int anchorY = view.y + anchor.y;
+        Page anchorPage = book.getPageAt(anchorY);
+        double imageX = 0, imageY = 0;
+        if (anchorPage != null) {
+            Point origin = anchorPage.getImageLocationIn(book);
+            imageX = (anchorX - origin.x) / oldZoom;
+            imageY = (anchorY - origin.y) / oldZoom;
+        }
+
+        book.setZoom(newZoom);
+        scrollPane.validate();  // lay the pages out at the new zoom now, so their new positions are known
+
+        double newAnchorX, newAnchorY;
+        if (anchorPage != null) {
+            Point origin = anchorPage.getImageLocationIn(book);
+            newAnchorX = origin.x + imageX * newZoom;
+            newAnchorY = origin.y + imageY * newZoom;
+        } else {
+            newAnchorX = anchorX * newZoom / oldZoom;
+            newAnchorY = anchorY * newZoom / oldZoom;
+        }
+        Dimension bookSize = book.getSize();
+        int x = (int) Math.round(newAnchorX - anchor.x);
+        int y = (int) Math.round(newAnchorY - anchor.y);
+        x = Math.max(0, Math.min(x, bookSize.width - view.width));
+        y = Math.max(0, Math.min(y, bookSize.height - view.height));
+        viewport.setViewPosition(new Point(x, y));
+
+        updateVisiblePages();
+        zoomLabel.setText(String.format("Zoom: %d%%", Math.round(newZoom * 100)));
     }
 
     private String fetchPdfName(boolean forceOpen) {
@@ -273,6 +299,13 @@ public class MainContainer extends JFrame {
         im.put(KeyStroke.getKeyStroke(KeyEvent.VK_Z, 0), "delete");
         im.put(KeyStroke.getKeyStroke("control S"), "save deck");
         im.put(KeyStroke.getKeyStroke("control A"), "sync anki");
+        for (int key : new int[]{KeyEvent.VK_EQUALS, KeyEvent.VK_PLUS, KeyEvent.VK_ADD})
+            im.put(KeyStroke.getKeyStroke(key, InputEvent.CTRL_DOWN_MASK), "zoom in");
+        im.put(KeyStroke.getKeyStroke(KeyEvent.VK_EQUALS, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), "zoom in");
+        for (int key : new int[]{KeyEvent.VK_MINUS, KeyEvent.VK_SUBTRACT})
+            im.put(KeyStroke.getKeyStroke(key, InputEvent.CTRL_DOWN_MASK), "zoom out");
+        for (int key : new int[]{KeyEvent.VK_0, KeyEvent.VK_NUMPAD0})
+            im.put(KeyStroke.getKeyStroke(key, InputEvent.CTRL_DOWN_MASK), "zoom reset");
     }
 
     private void setActions() {
@@ -320,6 +353,24 @@ public class MainContainer extends JFrame {
             @Override
             public void actionPerformed(ActionEvent e) {
                 saveDeck();
+            }
+        });
+        scrollPane.getActionMap().put("zoom in", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                setZoom(book.getZoom() * ZOOM_STEP, null);
+            }
+        });
+        scrollPane.getActionMap().put("zoom out", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                setZoom(book.getZoom() / ZOOM_STEP, null);
+            }
+        });
+        scrollPane.getActionMap().put("zoom reset", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                setZoom(1.0, null);
             }
         });
         scrollPane.getActionMap().put("sync anki", new AbstractAction() {
@@ -645,6 +696,12 @@ public class MainContainer extends JFrame {
         imageQuestionLabel.setFont(imageQuestionLabel.getFont().deriveFont(Font.PLAIN, 11f));
         imageQuestionLabel.setVisible(false);
         menuBar.add(imageQuestionLabel);
+        menuBar.add(Box.createHorizontalStrut(15));
+        zoomLabel = new JLabel("Zoom: 100%");
+        zoomLabel.setFont(zoomLabel.getFont().deriveFont(Font.PLAIN, 11f));
+        zoomLabel.setForeground(Color.GRAY);
+        zoomLabel.setToolTipText("Ctrl + mouse wheel to zoom, Ctrl+0 to reset");
+        menuBar.add(zoomLabel);
         menuBar.add(Box.createHorizontalStrut(15));
         sessionCardCountLabel = new JLabel("Cards added: 0");
         sessionCardCountLabel.setFont(sessionCardCountLabel.getFont().deriveFont(Font.PLAIN, 11f));

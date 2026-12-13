@@ -9,13 +9,13 @@
 * Do not use blank pages and just leave the 
 * After first click when creating card, dynamically fill vertical bar on left
 * Fix Anki not going to position of blue mark when opening answer
-* Zoom into pages!
 * Check if it is possible to have it work on Android
 * Pages with two columns
 * Add support for same card in two different locations
 * Throttle change event
 
 # DONE
+* Zoom into pages (Ctrl + mouse wheel, Ctrl+=/-/0)
 * Clean unused DeCor images from Anki (Action → Clean unused images in Anki...)
 * Fix garbled fonts caused by rendering pages concurrently
 * Write Github README

@@ -31,9 +31,9 @@ DeCor is a Java Swing desktop app for creating Anki flashcards directly from PDF
 All source is in `src/main/java/fso/decor/`. Key classes and their roles:
 
 - **Main** — Entry point; sets up FlatLightLaf theme and creates `MainContainer`.
-- **MainContainer** (JFrame) — Root UI. Handles PDF selection, scroll pane setup, keybindings (`j/k` scroll unit, `d/u` scroll page, `Ctrl+S` save, `Ctrl+A` sync to Anki), and lazy page rendering via a viewport `ChangeListener`.
+- **MainContainer** (JFrame) — Root UI. Handles PDF selection, scroll pane setup, keybindings (`j/k` scroll unit, `d/u` scroll page, arrows/Page Up/Down/Home/End, `Ctrl+S` save, `Ctrl+A` sync to Anki; all window-wide), zoom (`Ctrl` + mouse wheel around the pointer, `Ctrl+=`/`Ctrl+-`/`Ctrl+0`; 25%–300%), and lazy page loading via a viewport `ChangeListener` that uses each page's actual bounds.
 - **Book** (JPanel) — Scrollable container of `Page` objects. Owns the `Deck`. Maps page IDs to `Page` instances.
-- **Page** (JPanel) — Represents one PDF page. Images are lazily created in a background thread on first view and unloaded when scrolled far away (`showImage()`/`hideImage()`). Contains a `ScrollBar` on the left.
+- **Page** (JPanel) — Represents one PDF page. Its image is loaded on a background pool when near the viewport and freed when far away (`showImage()`/`hideImage()`, EDT only), and painted scaled to the book's zoom (`Book.getZoom()`, 1.0 = the 200-DPI JPG at its native size). Mouse positions are converted to page-image pixels with `toImagePoint()`; card positions are fractions of the page height, so they are zoom-independent. Contains a `ScrollBar` on the left.
 - **ScrollBar** — Custom component drawn on the left of each page; visually shows where cards are located on that page.
 - **PdfManager** — Wraps PDFBox. Converts PDF pages to JPGs on demand, cached on disk. Identifies PDFs by SHA-512 hash.
 - **Deck** — In-memory card store. Loaded from and saved to `{pdfHash}.deck` in the images folder. Serialization uses `‽` as a field delimiter.

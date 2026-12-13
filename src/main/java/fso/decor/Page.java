@@ -6,123 +6,120 @@ import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class Page extends JPanel {
-    private JLabel label;
-    private ScrollBar bar;
-    private int pageHeight;
-    private int pageNumber;
+    // Page images are loaded off the EDT. PdfManager renders one page at a time anyway; a second thread lets
+    // already-rendered pages load from disk while another page is being rendered.
+    private static final ExecutorService IMAGE_LOADER = Executors.newFixedThreadPool(2, r -> {
+        Thread t = new Thread(r, "page-image-loader");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private final PageCanvas canvas;
+    private final ScrollBar bar;
+    private final int pageNumber;
     private final Book book;
-    private boolean isBlank;
-    private File pathToImage;
-    private boolean isImageCreated;
+
+    // Size of the page image at 100% zoom: estimated from the PDF until the rendered image has been loaded.
+    private int baseWidth;
+    private int baseHeight;
+    private double zoom;
+
+    // Only accessed on the EDT.
+    private BufferedImage image;   // null while the page is blank
+    private boolean loading;
 
     public Page(int pageNumber, Book book) {
-        // don't create the image yet, as it takes time
-
-        isImageCreated = false;
-        this.isBlank = true;
         this.book = book;
-        setLayout(new FlowLayout(FlowLayout.CENTER, 0, 0));
         this.pageNumber = pageNumber;
-        PdfManager pdfManager = book.getPdfManager();
-        var pair = pdfManager.getWidthAndHeight(pageNumber - 1);
-        int width = pair.first;
-        int height = pageHeight = pair.second;
+        this.zoom = book.getZoom();
+        setLayout(new FlowLayout(FlowLayout.CENTER, 0, 0));
 
-        label = new JLabel(){
-            @Override
-            protected void paintComponent(Graphics g) {
-                super.paintComponent(g);
-                g.setColor(Color.LIGHT_GRAY);
-                g.fillRect(0, 0, width, height);
-            }
-        };
-        label.setPreferredSize(new Dimension(width, height));
-        label.setAlignmentX(Component.CENTER_ALIGNMENT);
-        label.setBackground(Color.GREEN);
+        var size = book.getPdfManager().getWidthAndHeight(pageNumber - 1);
+        baseWidth = size.first;
+        baseHeight = size.second;
 
-        bar = new ScrollBar(pageHeight, this);
+        bar = new ScrollBar(this);
+        canvas = new PageCanvas();
         add(bar);
-        add(label);
-        label.addMouseListener(new PageMouseListener(this, book.getDeck(), book.getState()));
+        add(canvas);
+        canvas.addMouseListener(new PageMouseListener(this, book.getDeck(), book.getState()));
+        updateSize();
     }
 
-    private File createImage() {
-        return book.getPdfManager().getPage(pageNumber - 1);
-    }
-
-    public void setIsBlank(boolean value) {
-        isBlank = false;
-    }
-
-    public synchronized void showImage() {
-        if (!isImageCreated) {
-            pathToImage = createImage();
-            isImageCreated = true;
-        }
-
-        if (!isBlank)
+    /** Starts loading the page image in the background, unless it is already shown or loading. EDT only. */
+    public void showImage() {
+        if (image != null || loading)
             return;
-
-        try {
-            BufferedImage img = ImageIO.read(pathToImage);
-            ImageIcon icon = new ImageIcon(img);
-            remove(label);
-            remove(label);
-            label = new JLabel(icon) {
-                @Override
-                protected void paintComponent(Graphics g) {
-                    super.paintComponent(g);
-                    paintSelectionOverlay(g);
+        loading = true;
+        IMAGE_LOADER.submit(() -> {
+            BufferedImage loaded = null;
+            try {
+                File file = book.getPdfManager().getPage(pageNumber - 1);
+                if (file != null)
+                    loaded = ImageIO.read(file);
+            } catch (IOException | RuntimeException e) {
+                e.printStackTrace();
+            }
+            BufferedImage result = loaded;
+            SwingUtilities.invokeLater(() -> {
+                loading = false;
+                if (result == null)
+                    return;
+                image = result;
+                if (result.getWidth() != baseWidth || result.getHeight() != baseHeight) {
+                    baseWidth = result.getWidth();
+                    baseHeight = result.getHeight();
+                    updateSize();
                 }
-            };
-            label.setAlignmentX(Component.CENTER_ALIGNMENT);
-        } catch (IOException e) {
-            System.out.println(pathToImage.getAbsolutePath());
-            e.printStackTrace();
-            return;
-        }
-        add(label);
-        label.addMouseListener(new PageMouseListener(this, book.getDeck(), book.getState()));
-        this.isBlank = false;
+                canvas.repaint();
+            });
+        });
     }
 
-    // TODO: Get this shared code into some external function
+    /** Frees the page image; the page keeps its size and is drawn blank. EDT only. */
     public void hideImage() {
-        try {
-            BufferedImage img = ImageIO.read(pathToImage);
-            remove(label);
-            remove(label);
-            int width = img.getWidth();
-            int height = pageHeight = img.getHeight();
-            label = new JLabel(){
-                @Override
-                protected void paintComponent(Graphics g) {
-                    super.paintComponent(g);
-                    g.setColor(Color.LIGHT_GRAY);
-                    g.fillRect(0, 0, width, height);
-                }
-            };
-            label.setPreferredSize(new Dimension(width, height));
-            label.setAlignmentX(Component.CENTER_ALIGNMENT);
-            label.setBackground(Color.GREEN);
-        } catch (IOException e) {
-            System.out.println(pathToImage.getAbsolutePath());
-            e.printStackTrace();
-            return;
-        }
-        add(label);
-        label.addMouseListener(new PageMouseListener(this, book.getDeck(), book.getState()));
-        this.isBlank = true;
+        image = null;
+        canvas.repaint();
     }
 
-    private void paintSelectionOverlay(Graphics g) {
+    public boolean isBlank() {
+        return image == null;
+    }
+
+    /** EDT only. */
+    void setZoom(double zoom) {
+        this.zoom = zoom;
+        updateSize();
+    }
+
+    private void updateSize() {
+        int width = (int) Math.round(baseWidth * zoom);
+        int height = (int) Math.round(baseHeight * zoom);
+        canvas.setPreferredSize(new Dimension(width, height));
+        bar.setBarHeight(height);
+        revalidate();
+    }
+
+    /** Converts a point on the page as displayed to pixels of the page image (which is at 100% zoom). */
+    public Point toImagePoint(Point displayed) {
+        return new Point((int) Math.round(displayed.x / zoom), (int) Math.round(displayed.y / zoom));
+    }
+
+    /** Where the page image's top-left corner is, in the coordinates of the given ancestor component. */
+    Point getImageLocationIn(Component ancestor) {
+        return SwingUtilities.convertPoint(canvas, 0, 0, ancestor);
+    }
+
+    private void paintSelectionOverlay(Graphics2D g2d) {
         BookState bookState = book.getState();
         if (bookState.getState() == State.WAIT_IMAGE_END && bookState.getImageStartPage() == pageNumber) {
-            Graphics2D g2d = (Graphics2D) g;
-            int x = bookState.getImageStartX();
-            int y = bookState.getImageStartY();
+            // The start of the selection is stored in image pixels.
+            int x = (int) Math.round(bookState.getImageStartX() * zoom);
+            int y = (int) Math.round(bookState.getImageStartY() * zoom);
 
             // Draw crosshair at first click position
             g2d.setColor(new Color(0, 120, 215, 200));
@@ -133,16 +130,13 @@ public class Page extends JPanel {
         }
     }
 
-    public boolean isBlank() {
-        return isBlank;
-    }
-
     public int getPageNumber() {
         return pageNumber;
     }
 
+    /** Height of the page as currently displayed (i.e. at the current zoom). */
     public int getPageHeight() {
-        return pageHeight;
+        return canvas.getPreferredSize().height;
     }
 
     public void repaintScrollBar() {
@@ -150,10 +144,34 @@ public class Page extends JPanel {
     }
 
     public void repaintLabel() {
-        label.repaint();
+        canvas.repaint();
     }
 
     public Book getBook() {
         return book;
+    }
+
+    /** Draws the page image scaled to the page's current size, or a gray placeholder while it isn't loaded. */
+    private class PageCanvas extends JComponent {
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2d = (Graphics2D) g.create();
+            try {
+                int width = getWidth();
+                int height = getHeight();
+                BufferedImage img = image;
+                if (img == null) {
+                    g2d.setColor(Color.LIGHT_GRAY);
+                    g2d.fillRect(0, 0, width, height);
+                } else {
+                    if (width != img.getWidth() || height != img.getHeight())
+                        g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                    g2d.drawImage(img, 0, 0, width, height, null);
+                }
+                paintSelectionOverlay(g2d);
+            } finally {
+                g2d.dispose();
+            }
+        }
     }
 }
