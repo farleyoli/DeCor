@@ -9,6 +9,8 @@ import org.apache.pdfbox.tools.imageio.ImageIOUtil;
 import java.awt.image.BufferedImage;
 import java.io.*;
 import java.math.BigInteger;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.security.DigestOutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -40,7 +42,11 @@ public class PdfManager {
         renderer = new PDFRenderer(pdfDocument);
     }
 
-    public Pair<Integer, Integer> getWidthAndHeight(int pageNumber) {
+    // PDFBox is not thread-safe: a PDDocument and its PDFRenderer must never be used by two threads at once.
+    // Pages are rendered from background threads (one per page scrolled into view), so every method that
+    // touches pdfDocument/pageTree/renderer is synchronized. Concurrent rendering corrupts PDFBox's shared
+    // font state and produces garbled, mispositioned glyphs that then get cached on disk.
+    public synchronized Pair<Integer, Integer> getWidthAndHeight(int pageNumber) {
         double dpi = (double) GlobalConfig.getDpi();
         int dpiRatio = 72;
         var boundingBox = pageTree.get(pageNumber).getBBox();
@@ -82,13 +88,20 @@ public class PdfManager {
         }
     }
 
-    public File convertPdfPageToJpg(int pageNumber) throws IOException {
+    public synchronized File convertPdfPageToJpg(int pageNumber) throws IOException {
         int dpi = GlobalConfig.getDpi();
         String formatted = String.format(destFolder.getAbsolutePath() + "/" + hash + "_" + "%07d" + ".%s", pageNumber, "jpg");
         File page = new File(formatted);
         if (!page.exists()) {
             BufferedImage bImage = renderer.renderImageWithDPI(pageNumber, dpi, ImageType.RGB);
-            ImageIOUtil.writeImage(bImage, formatted, dpi);
+            // Write to a temporary file and move it into place, so an interrupted write never leaves a
+            // truncated image in the cache (the cache is never regenerated once the file exists).
+            File tmp = new File(destFolder, String.format("%s_%07d.tmp", hash, pageNumber));
+            try (OutputStream out = new BufferedOutputStream(new FileOutputStream(tmp))) {
+                if (!ImageIOUtil.writeImage(bImage, "jpg", out, dpi))
+                    throw new IOException("No JPEG writer available to save page " + pageNumber);
+            }
+            Files.move(tmp.toPath(), page.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         }
         return page;
     }
