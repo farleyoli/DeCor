@@ -96,7 +96,14 @@ class CardCreationDialog {
         gbc.anchor = GridBagConstraints.CENTER;
         panel.add(plusButton, gbc);
 
-        JOptionPane pane = new JOptionPane(panel, JOptionPane.PLAIN_MESSAGE, JOptionPane.OK_CANCEL_OPTION);
+        JOptionPane pane = new JOptionPane(panel, JOptionPane.PLAIN_MESSAGE, JOptionPane.OK_CANCEL_OPTION) {
+            // JOptionPane focuses its default button (OK) once the dialog first gains focus, which overrode any
+            // earlier focus request; focus the first question box instead so typing can start right away.
+            @Override
+            public void selectInitialValue() {
+                rows.get(0).frontField.requestFocusInWindow();
+            }
+        };
 
         float opacity = GlobalConfig.getDialogOpacity();
         JDialog dialog;
@@ -116,11 +123,20 @@ class CardCreationDialog {
             dialog = pane.createDialog(null, title);
         }
 
-        dialog.addWindowListener(new WindowAdapter() {
-            public void windowOpened(WindowEvent e) {
-                rows.get(0).frontField.requestFocus();
-            }
-        });
+        if (opacity < 1.0f) {
+            // The translucent dialog isn't built by JOptionPane, so nothing calls selectInitialValue() for it.
+            dialog.addWindowFocusListener(new WindowAdapter() {
+                private boolean focused = false;
+
+                @Override
+                public void windowGainedFocus(WindowEvent e) {
+                    if (!focused) {
+                        focused = true;
+                        pane.selectInitialValue();
+                    }
+                }
+            });
+        }
 
         dialog.setVisible(true);
 
