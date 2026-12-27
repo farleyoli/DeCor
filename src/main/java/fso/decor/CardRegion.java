@@ -1,7 +1,12 @@
 package fso.decor;
 
+import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
+import javax.imageio.stream.ImageOutputStream;
 import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -17,6 +22,9 @@ class CardRegion {
     private static final int MAX_PAGE_TEXT = 12000;
     private static final int MAX_EXAMPLES = 40;
     private static final int MIN_CROP_HEIGHT = 40;
+    // DeepSeek scales larger images down to about this many pixels, so sending more only makes the upload slower.
+    private static final double MAX_CONTEXT_PIXELS = 1300 * 1300;
+    private static final float CONTEXT_JPEG_QUALITY = 0.85f;
 
     final Book book;
     final int startPage;
@@ -73,7 +81,7 @@ class CardRegion {
             File file = pdfManager.getPage(page - 1);
             if (file == null)
                 throw new IOException("Could not render page " + page);
-            request.contextPages.add(Files.readAllBytes(file.toPath()));
+            request.contextPages.add(shrink(ImageIO.read(file)));
         }
         if (questionImage != null)
             request.questionImage = Files.readAllBytes(questionImage.toPath());
@@ -106,6 +114,31 @@ class CardRegion {
                 break;
         }
         return ret;
+    }
+
+    /** The page as a JPEG no larger than DeepSeek looks at. */
+    static byte[] shrink(BufferedImage page) throws IOException {
+        double scale = Math.min(1, Math.sqrt(MAX_CONTEXT_PIXELS / ((double) page.getWidth() * page.getHeight())));
+        int width = Math.max(1, (int) Math.round(page.getWidth() * scale));
+        int height = Math.max(1, (int) Math.round(page.getHeight() * scale));
+        BufferedImage scaled = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = scaled.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g.drawImage(page, 0, 0, width, height, null);
+        g.dispose();
+
+        ImageWriter writer = ImageIO.getImageWritersByFormatName("jpg").next();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ImageOutputStream imageOut = ImageIO.createImageOutputStream(out)) {
+            ImageWriteParam param = writer.getDefaultWriteParam();
+            param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+            param.setCompressionQuality(CONTEXT_JPEG_QUALITY);
+            writer.setOutput(imageOut);
+            writer.write(null, new IIOImage(scaled, null, null), param);
+        } finally {
+            writer.dispose();
+        }
+        return out.toByteArray();
     }
 
     static byte[] crop(BufferedImage page, double from, double to) throws IOException {

@@ -12,6 +12,7 @@ public class BookState {
     private State state;
     private double cardStart;
     private int page;
+    private boolean startedWithShift;
 
     // Image question selection
     private int imageStartX, imageStartY, imageStartPage;
@@ -45,6 +46,15 @@ public class BookState {
 
     public int getPage() {
         return page;
+    }
+
+    /** Whether Shift was held on the click that started the card, which means the user wants to write it. */
+    public boolean isStartedWithShift() {
+        return startedWithShift;
+    }
+
+    public void setStartedWithShift(boolean value) {
+        startedWithShift = value;
     }
 
     // Image selection methods

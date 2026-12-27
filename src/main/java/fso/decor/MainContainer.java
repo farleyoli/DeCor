@@ -541,7 +541,7 @@ public class MainContainer extends JFrame {
             if (choice == 0) {
                 delegated.retry(entry);
             } else if (choice == 1) {
-                if (CardCreator.askForCards(entry.region, entry.getDrafts()))
+                if (CardCreator.askForCards(entry.region, entry.getDrafts(), false))
                     delegated.remove(entry);
             } else if (choice == 2) {
                 delegated.remove(entry);
@@ -756,6 +756,18 @@ public class MainContainer extends JFrame {
         JMenuItem deepSeekPagesItem = new JMenuItem("DeepSeek context pages...");
         settingsMenu.add(deepSeekPagesItem);
         settingsMenu.add(deepSeekKeyItem);
+        JCheckBoxMenuItem deepSeekAutoStartItem = new JCheckBoxMenuItem(
+                "Start DeepSeek when marking a card (Shift+click to skip)", GlobalConfig.isDeepSeekAutoStart());
+        settingsMenu.add(deepSeekAutoStartItem);
+        deepSeekAutoStartItem.addActionListener(e -> {
+            try {
+                GlobalConfig.setDeepSeekAutoStart(deepSeekAutoStartItem.isSelected());
+            } catch (IOException ex) {
+                deepSeekAutoStartItem.setSelected(GlobalConfig.isDeepSeekAutoStart());
+                JOptionPane.showMessageDialog(this, "Could not save: " + ex.getMessage(), "DeepSeek",
+                        JOptionPane.ERROR_MESSAGE);
+            }
+        });
         deepSeekPagesItem.addActionListener(e -> DeepSeekSettings.askForContextPages(this));
 
         deepSeekInstructionsItem.addActionListener(e ->

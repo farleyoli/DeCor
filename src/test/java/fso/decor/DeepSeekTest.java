@@ -276,6 +276,33 @@ class DeepSeekTest {
     }
 
     @Test
+    void contextPagesAreShrunkButNeverEnlarged() throws IOException {
+        BufferedImage large = ImageIO.read(new ByteArrayInputStream(
+                CardRegion.shrink(new BufferedImage(1653, 2338, BufferedImage.TYPE_INT_RGB))));
+        assertEquals(1093, large.getWidth());
+        assertEquals(1546, large.getHeight());
+        BufferedImage small = ImageIO.read(new ByteArrayInputStream(
+                CardRegion.shrink(new BufferedImage(300, 400, BufferedImage.TYPE_INT_RGB))));
+        assertEquals(300, small.getWidth());
+        assertEquals(400, small.getHeight());
+    }
+
+    @Test
+    void autoStartIsOnByDefault() throws IOException {
+        File file = new File(GlobalConfig.getBaseFolder(), "deepseek-auto-start-test");
+        Files.deleteIfExists(file.toPath());
+        try {
+            assertTrue(GlobalConfig.isDeepSeekAutoStart());
+            GlobalConfig.setDeepSeekAutoStart(false);
+            assertFalse(GlobalConfig.isDeepSeekAutoStart());
+            GlobalConfig.setDeepSeekAutoStart(true);
+            assertTrue(GlobalConfig.isDeepSeekAutoStart());
+        } finally {
+            Files.deleteIfExists(file.toPath());
+        }
+    }
+
+    @Test
     void settingsAreStoredAndCleared() throws IOException {
         GlobalConfig.setDeepSeekApiKey(" abc \n");
         assertEquals("abc", GlobalConfig.getDeepSeekApiKey());

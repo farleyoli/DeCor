@@ -228,6 +228,19 @@ public class GlobalConfig {
         return new File(getBaseFolder(), isTest ? "deepseek-rules-test" : "deepseek-rules").toPath();
     }
 
+    /** Whether DeepSeek starts writing as soon as the card dialog opens. On by default, but only once there is a key. */
+    public static boolean isDeepSeekAutoStart() {
+        return !readOrEmpty(getDeepSeekAutoStartFile()).equals("off");
+    }
+
+    public static void setDeepSeekAutoStart(boolean on) throws IOException {
+        Files.writeString(getDeepSeekAutoStartFile(), on ? "on" : "off", StandardCharsets.UTF_8);
+    }
+
+    private static Path getDeepSeekAutoStartFile() {
+        return new File(getBaseFolder(), isTest ? "deepseek-auto-start-test" : "deepseek-auto-start").toPath();
+    }
+
     static final int MAX_DEEPSEEK_CONTEXT_PAGES = 10;
 
     /** How many whole pages before the marked region DeepSeek is shown, besides the pages of the region. */

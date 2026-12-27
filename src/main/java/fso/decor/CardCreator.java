@@ -11,10 +11,11 @@ import java.util.Set;
 class CardCreator {
     /**
      * Shows the card dialog and creates the cards entered, or leaves them to DeepSeek if it hasn't finished yet.
+     * With autoStart, DeepSeek starts writing right away if there is an API key.
      * Returns false if nothing came of it (dialog canceled, or confirmed without any text).
      */
-    static boolean askForCards(CardRegion region, List<Pair<String, String>> drafts) {
-        CardCreationDialog.Result result = CardCreationDialog.show(region, drafts);
+    static boolean askForCards(CardRegion region, List<Pair<String, String>> drafts, boolean autoStart) {
+        CardCreationDialog.Result result = CardCreationDialog.show(region, drafts, autoStart);
         if (result == null)
             return false;
         if (result.pendingJob != null) {

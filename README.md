@@ -62,6 +62,8 @@ Or run directly with Gradle:
 
 In the card dialog, press **Fill with DeepSeek** (or `Ctrl+D`). The first time, you are asked for an API key (also under **Settings → DeepSeek API key...**, or the `DEEPSEEK_API_KEY` environment variable).
 
+Once there is a key, DeepSeek starts by itself whenever the card dialog opens. Hold **Shift** on either click to write that card yourself, or press **Stop** in the dialog. To turn this off, untick **Settings → Start DeepSeek when marking a card**.
+
 - Wait for the fields to be filled in, edit them if needed and press OK; or
 - press OK right away: the card is created in the background when DeepSeek is done. The menu bar shows how many cards are being written; if one fails, click there to try again or write it yourself.
 
@@ -84,6 +86,7 @@ DeepSeek is sent images of the marked region, of its pages and of the context pa
 | `Ctrl+S` | Save deck |
 | `Ctrl+A` | Save and sync to Anki |
 | `Ctrl+D` (card dialog) | Fill with DeepSeek |
+| `Shift+Click` | Mark a card without starting DeepSeek |
 | `Ctrl+Click` | Delete a card at that position |
 
 ### Data locations

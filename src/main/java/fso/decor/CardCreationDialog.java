@@ -25,17 +25,17 @@ class CardCreationDialog {
     }
 
     /** Asks for the cards of a region, starting from the given drafts. Returns null if canceled. */
-    static Result show(CardRegion region, List<Pair<String, String>> drafts) {
+    static Result show(CardRegion region, List<Pair<String, String>> drafts, boolean autoStart) {
         Dimension screenSize = Toolkit.getDefaultToolkit().getScreenSize();
         int width = screenSize.width / 3;
         int height = screenSize.height / 3;
         if (region.questionImage != null)
-            return show("Create Card (Image Question)", "Question text (optional):", "Answer:", region, drafts, width, height);
-        return show("Create Card", "Question:", "Extra:", region, drafts, width, height);
+            return show("Create Card (Image Question)", "Question text (optional):", "Answer:", region, drafts, autoStart, width, height);
+        return show("Create Card", "Question:", "Extra:", region, drafts, autoStart, width, height);
     }
 
     private static Result show(String title, String frontLabel, String backLabel, CardRegion region,
-                               List<Pair<String, String>> drafts, int width, int height) {
+                               List<Pair<String, String>> drafts, boolean autoStart, int width, int height) {
         File imageFile = region.questionImage;
         JPanel panel = new JPanel(new GridBagLayout());
         GridBagConstraints gbc = new GridBagConstraints();
@@ -120,6 +120,8 @@ class CardCreationDialog {
         };
 
         deepSeekBar.attachTo(pane);
+        if (autoStart && !GlobalConfig.getDeepSeekApiKey().isEmpty())
+            deepSeekBar.toggle();
 
         float opacity = GlobalConfig.getDialogOpacity();
         JDialog dialog;

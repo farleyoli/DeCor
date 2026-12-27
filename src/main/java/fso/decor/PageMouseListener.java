@@ -186,15 +186,21 @@ public class PageMouseListener implements MouseListener {
 
     private void mouseClickedWithoutAdditionalKeys(MouseEvent e) {
         switch (state.getState()) {
-            case READY -> state.setCardStart(getPercentagePosition(e), page.getPageNumber());
+            case READY -> {
+                state.setCardStart(getPercentagePosition(e), page.getPageNumber());
+                state.setStartedWithShift(e.isShiftDown());
+            }
             case WAIT_CARD_END -> {
                 int startPage = state.getPage();
                 double start = state.setCardEnd();
                 File questionImage = state.hasImageQuestion() ? state.getImageQuestionFile() : null;
                 CardRegion region = new CardRegion(page.getBook(), startPage, start,
                         page.getPageNumber(), getPercentagePosition(e), questionImage);
+                // Shift on either click means the user writes this card.
+                boolean autoStart = GlobalConfig.isDeepSeekAutoStart() && !e.isShiftDown()
+                        && !state.isStartedWithShift();
                 // If the dialog is canceled, the image question stays pending.
-                if (CardCreator.askForCards(region, List.of()) && questionImage != null)
+                if (CardCreator.askForCards(region, List.of(), autoStart) && questionImage != null)
                     state.clearImageQuestion();
             }
             default -> throw new IllegalStateException("Unexpected value: " + state.getState());
