@@ -303,6 +303,15 @@ class DeepSeekTest {
     }
 
     @Test
+    void readsBalance() throws IOException {
+        assertEquals("$4.20", DeepSeekClient.parseBalance("{\"is_available\":true,\"balance_infos\":"
+                + "[{\"currency\":\"USD\",\"total_balance\":\"4.20\"}]}"));
+        assertEquals("CNY 110.00 + $1.00", DeepSeekClient.parseBalance("{\"balance_infos\":"
+                + "[{\"currency\":\"CNY\",\"total_balance\":\"110.00\"},{\"currency\":\"USD\",\"total_balance\":\"1.00\"}]}"));
+        assertThrows(IOException.class, () -> DeepSeekClient.parseBalance("{}"));
+    }
+
+    @Test
     void settingsAreStoredAndCleared() throws IOException {
         GlobalConfig.setDeepSeekApiKey(" abc \n");
         assertEquals("abc", GlobalConfig.getDeepSeekApiKey());

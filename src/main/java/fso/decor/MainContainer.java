@@ -1,5 +1,7 @@
 package fso.decor;
 
+import org.apache.commons.text.StringEscapeUtils;
+
 import javax.swing.*;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
@@ -36,6 +38,9 @@ public class MainContainer extends JFrame {
     private JLabel imageQuestionLabel;
     private JLabel deepSeekLabel;
     private JLabel deepSeekCostLabel;
+    private String deepSeekBalance = "checking...";
+    private int balanceAtRequest = -1;  // number of requests made when the balance was last asked for
+    private long balanceTime;  // when that was
 
     public MainContainer() {
         this(null);
@@ -512,10 +517,39 @@ public class MainContainer extends JFrame {
     private void updateDeepSeekCost() {
         DeepSeekUsage.Summary cost = DeepSeekUsage.summarize(YearMonth.now());
         deepSeekCostLabel.setVisible(cost.requests > 0);
+        if (cost.requests > 0 && cost.requests != balanceAtRequest) {
+            balanceAtRequest = cost.requests;
+            updateDeepSeekBalance();
+        }
         deepSeekCostLabel.setText(String.format(Locale.US, "DeepSeek: $%.4f this month", cost.thisMonth));
         deepSeekCostLabel.setToolTipText(String.format(Locale.US, "<html>Last request: $%.4f<br>All time: $%.4f "
-                + "(%d requests)<br>Computed from the tokens used and DeepSeek's prices as of %s</html>",
-                cost.last, cost.total, cost.requests, DeepSeekUsage.PRICES_AS_OF));
+                + "(%d requests)<br>Balance: %s<br>Costs are computed from the tokens used and DeepSeek's prices as of %s</html>",
+                cost.last, cost.total, cost.requests,
+                StringEscapeUtils.escapeHtml4(deepSeekBalance), DeepSeekUsage.PRICES_AS_OF));
+    }
+
+    private void updateDeepSeekBalance() {
+        balanceTime = System.currentTimeMillis();
+        String apiKey = GlobalConfig.getDeepSeekApiKey();
+        if (apiKey.isEmpty()) {
+            deepSeekBalance = "no API key";
+            return;
+        }
+        Thread thread = new Thread(() -> {
+            String balance;
+            try {
+                balance = new DeepSeekClient().fetchBalance(apiKey);
+            } catch (Exception e) {
+                balance = "unavailable (" + (e.getMessage() == null ? "no connection" : e.getMessage()) + ")";
+            }
+            String result = balance;
+            SwingUtilities.invokeLater(() -> {
+                deepSeekBalance = result;
+                updateDeepSeekCost();
+            });
+        }, "deepseek-balance");
+        thread.setDaemon(true);
+        thread.start();
     }
 
     private void updateDeepSeekStatus() {
@@ -819,6 +853,14 @@ public class MainContainer extends JFrame {
         deepSeekCostLabel.setForeground(Color.GRAY);
         deepSeekCostLabel.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 15));
         deepSeekCostLabel.setVisible(false);
+        deepSeekCostLabel.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseEntered(MouseEvent e) {
+                // It also changes outside DeCor, e.g. when topping up.
+                if (System.currentTimeMillis() - balanceTime > 60_000)
+                    updateDeepSeekBalance();
+            }
+        });
         menuBar.add(deepSeekCostLabel);
         zoomLabel = new JLabel("Zoom: 100%");
         zoomLabel.setFont(zoomLabel.getFont().deriveFont(Font.PLAIN, 11f));

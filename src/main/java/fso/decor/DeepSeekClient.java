@@ -90,7 +90,7 @@ public class DeepSeekClient {
         List<Pair<String, String>> drafts = new ArrayList<>();
     }
 
-    private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build();
+    private static final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build();
     private final URI address;
 
     DeepSeekClient() {
@@ -138,6 +138,38 @@ public class DeepSeekClient {
             if (attempt == MAX_ATTEMPTS)
                 throw new IOException(error);
             Thread.sleep(2000L * attempt);
+        }
+    }
+
+    /** The account's balance as text, e.g. "$4.20". */
+    String fetchBalance(String apiKey) throws IOException, InterruptedException {
+        HttpResponse<String> response;
+        try {
+            response = client.send(HttpRequest.newBuilder(address.resolve("/user/balance"))
+                    .timeout(Duration.ofSeconds(15))
+                    .header("Authorization", "Bearer " + apiKey)
+                    .build(), HttpResponse.BodyHandlers.ofString());
+        } catch (IllegalArgumentException e) {
+            throw new IOException("invalid API key");  // not chained: the original message contains the key
+        }
+        if (response.statusCode() != 200)
+            throw new IOException(response.statusCode() == 401 ? "API key rejected" : "error " + response.statusCode());
+        return parseBalance(response.body());
+    }
+
+    static String parseBalance(String body) throws IOException {
+        try {
+            JSONArray infos = new JSONObject(body).getJSONArray("balance_infos");
+            List<String> amounts = new ArrayList<>();
+            for (int i = 0; i < infos.length(); i++) {
+                String currency = infos.getJSONObject(i).getString("currency");
+                amounts.add((currency.equals("USD") ? "$" : currency + " ") + infos.getJSONObject(i).getString("total_balance"));
+            }
+            if (amounts.isEmpty())
+                throw new IOException("unexpected reply");
+            return String.join(" + ", amounts);
+        } catch (JSONException e) {
+            throw new IOException("unexpected reply", e);
         }
     }
 
