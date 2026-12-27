@@ -8,8 +8,6 @@ import java.awt.event.MouseListener;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
-import java.io.PrintWriter;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 
@@ -190,111 +188,16 @@ public class PageMouseListener implements MouseListener {
         switch (state.getState()) {
             case READY -> state.setCardStart(getPercentagePosition(e), page.getPageNumber());
             case WAIT_CARD_END -> {
-                int startPage   = state.getPage();
-                int endPage     = page.getPageNumber();
-                double start    = state.setCardEnd();
-                double end      = getPercentagePosition(e);
-
-                File questionImageFile = null;
-                List<Pair<String, String>> results;
-
-                if (state.hasImageQuestion()) {
-                    questionImageFile = state.getImageQuestionFile();
-                    results = CardCreationDialog.showImageQuestionDialog(questionImageFile);
-                    if (results == null) return; // Dialog canceled, image question stays pending
-                } else {
-                    results = CardCreationDialog.showQuestionDialog();
-                    if (results == null) return;
-                }
-
-                // Ensure that start is before end
-                if (endPage < startPage || endPage == startPage && end < start) {
-                    int intTemp = startPage;
-                    startPage = endPage;
-                    endPage = intTemp;
-                    double doubleTemp = start;
-                    start = end;
-                    end = doubleTemp;
-                }
-
-                String shortName = null;
-                if (questionImageFile != null) {
-                    String name = questionImageFile.getName();
-                    shortName = name.length() > 50 ? name.substring(name.length() - 50) : name;
-                }
-
-                List<Card> newCards = new ArrayList<>();
-                for (Pair<String, String> result : results) {
-                    String questionText = result.first == null ? "" : result.first.strip();
-                    String extra = result.second == null ? "" : result.second.strip();
-
-                    if (questionImageFile != null) {
-                        if (questionText.isEmpty() && extra.isEmpty()) continue;
-                    } else {
-                        if (questionText.isEmpty()) continue;
-                    }
-
-                    String question;
-                    if (questionImageFile != null) {
-                        question = "<img src=\"" + shortName + "\">";
-                        if (!questionText.isEmpty()) {
-                            question = questionText + "<br>" + question;
-                        }
-                    } else {
-                        question = questionText;
-                    }
-
-                    newCards.add(deck.addCard(question, extra, startPage, start, endPage, end));
-                }
-
-                if (newCards.isEmpty())
-                    return;
-
-                if (questionImageFile != null) {
+                int startPage = state.getPage();
+                double start = state.setCardEnd();
+                File questionImage = state.hasImageQuestion() ? state.getImageQuestionFile() : null;
+                CardRegion region = new CardRegion(page.getBook(), startPage, start,
+                        page.getPageNumber(), getPercentagePosition(e), questionImage);
+                // If the dialog is canceled, the image question stays pending.
+                if (CardCreator.askForCards(region, List.of()) && questionImage != null)
                     state.clearImageQuestion();
-                }
-
-                Book book = page.getBook();
-                for (int id = startPage; id <= endPage; id++) {
-                    Page page = book.getPageById(id);
-                    page.repaintScrollBar();
-                }
-
-                syncCardsDirectly(newCards, book, questionImageFile);
             }
             default -> throw new IllegalStateException("Unexpected value: " + state.getState());
-        }
-    }
-
-    private void syncCardsDirectly(List<Card> cards, Book book, File questionImageFile) {
-        String hash = book.getPdfManager().getPdfHash();
-        saveDeck(hash);
-        new Thread(() -> {
-            AnkiConnectHandler handler = AnkiConnectHandler.getInstance(hash);
-            if (!handler.isConnected())
-                return;
-
-            String modelName = GlobalConfig.getModelName();
-            GlobalConfig config = GlobalConfig.getInstance(hash);
-            handler.createModelIfAbsent(modelName);
-            handler.createDeckIfAbsent(config.getDeckName());
-            handler.transferMedia(book.getIdsToAdd());
-            if (questionImageFile != null) {
-                handler.transferSingleFile(questionImageFile);
-            }
-            for (Card card : cards) {
-                handler.addCard(card.getAnkiRequest(modelName));
-                card.setNew(false);
-            }
-        }).start();
-    }
-
-    private void saveDeck(String hash) {
-        File fileToSave = new File(GlobalConfig.getImageFolder(), hash + ".deck");
-        try (PrintWriter out = new PrintWriter(fileToSave)) {
-            out.print(deck.getSerialiseString());
-        } catch (IOException ex) {
-            throw new RuntimeException(ex);
         }
     }
 

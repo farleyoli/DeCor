@@ -8,7 +8,8 @@ import java.util.stream.Collectors;
 public class Deck {
     HashMap<Integer, HashSet<Card>> pageToCards;
     HashMap<Integer, Card> idToCard;
-    static int id;
+    // Per deck: cards delegated to DeepSeek can still be added to a book after another one was opened.
+    private int id;
     static final String delimiter = "‽";
     private final String pdfHash;
     private final GlobalConfig config;

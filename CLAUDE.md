@@ -41,8 +41,14 @@ All source is in `src/main/java/fso/decor/`. Key classes and their roles:
 - **AnkiConnectHandler** — HTTP client for the AnkiConnect API at `http://127.0.0.1:8765`. Creates the "DeCor" Anki model (using templates in `src/main/resources/`), creates decks, transfers media files, and adds new cards.
 - **AnkiMediaCleaner** — Decides which DeCor images in Anki's media folder are unused (their book/PDF hash has no note with a matching `cardKey`). Backs *Action → Clean unused images in Anki...*.
 - **BookState** — Tracks whether the user has made the first click (start of card region) and stores its coordinates.
-- **PageMouseListener** — Handles mouse clicks on a `Page` to initiate card creation (first click sets start, second click opens `QuestionTextField` dialog).
-- **GlobalConfig** — Static config/path resolver. OS-specific data dirs: Linux `~/.local/share/DeCor/`, Windows `%LOCALAPPDATA%/DeCor/`, macOS `~/Library/Application Support/DeCor/`. Contains `pdf-files/` and `images/` subdirectories. Per-PDF settings are cached per hash; the Anki deck name (default: PDF filename) is persisted in `images/{hash}.deckname`. Has a `isTest` flag that redirects to isolated test directories.
+- **PageMouseListener** — Handles mouse clicks on a `Page` to initiate card creation (first click sets start, second click opens the card dialog via `CardCreator`).
+- **CardCreator** — Shows `CardCreationDialog` for a `CardRegion`, adds the resulting cards to the deck, saves it and syncs them to Anki.
+- **CardRegion** — Page range of a card being created (ends normalized) plus the optional question image; `askDeepSeek()` gathers region crops, page text, example fronts (from Anki, else the local deck) and per-PDF instructions.
+- **DeepSeekClient** — HTTP client and prompt for the DeepSeek API (`deepseek-flash`, the only model with image input; thinking disabled). Replies use `<card><front>..` tags, not JSON, because LaTeX backslashes get mis-escaped in JSON. System property `decor.deepseek.address` points it at a stand-in server for testing.
+- **DeepSeekJob** — One background request; outcome is delivered on the EDT to the dialog or, if OK was pressed first, to `DelegatedCards`.
+- **DelegatedCards** — Per-`Book` list of cards confirmed before DeepSeek finished; failed ones stay until retried/discarded through the menu bar label. In memory only, so leaving the book asks for confirmation.
+- **DeepSeekSettings** — Dialogs for the API key and the per-PDF instructions.
+- **GlobalConfig** — Static config/path resolver. OS-specific data dirs: Linux `~/.local/share/DeCor/`, Windows `%LOCALAPPDATA%/DeCor/`, macOS `~/Library/Application Support/DeCor/`. Contains `pdf-files/` and `images/` subdirectories. Per-PDF settings are cached per hash; the Anki deck name (default: PDF filename) is persisted in `images/{hash}.deckname`, optional DeepSeek instructions in `images/{hash}.deepseek`, and the DeepSeek API key (all PDFs) in `DeCor/deepseek-api-key`. Has a `isTest` flag that redirects to isolated test directories.
 
 ## Data Flow
 

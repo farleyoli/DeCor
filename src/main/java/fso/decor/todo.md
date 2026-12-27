@@ -15,6 +15,7 @@
 * Throttle change event
 
 # DONE
+* Let DeepSeek write cards, optionally in the background
 * Zoom into pages (Ctrl + mouse wheel, Ctrl+=/-/0)
 * Clean unused DeCor images from Anki (Action → Clean unused images in Anki...)
 * Fix garbled fonts caused by rendering pages concurrently

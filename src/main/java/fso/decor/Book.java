@@ -15,6 +15,7 @@ public class Book extends JPanel {
     private final HashMap<Integer, Page> idToPage;
     private PdfManager pdfManager;
     private double zoom = 1.0;
+    private final DelegatedCards delegatedCards = new DelegatedCards(CardCreator::createCards);
 
     public Book(String pdfHash) {
         deck = new Deck(pdfHash);
@@ -72,6 +73,10 @@ public class Book extends JPanel {
 
     public Deck getDeck() {
         return deck;
+    }
+
+    DelegatedCards getDelegatedCards() {
+        return delegatedCards;
     }
 
     public BookState getState() {

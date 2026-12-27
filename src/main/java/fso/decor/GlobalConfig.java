@@ -4,6 +4,8 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.HashMap;
 
 public class GlobalConfig {
@@ -161,6 +163,57 @@ public class GlobalConfig {
             deckName = Files.readString(deckNameFile.toPath(), StandardCharsets.UTF_8).trim();
         } catch (IOException e) {
             System.err.println("Could not read the Anki deck name from " + deckNameFile + ": " + e.getMessage());
+        }
+    }
+
+    /** Extra instructions for DeepSeek when it writes cards for this PDF; empty by default. */
+    public String getDeepSeekInstructions() {
+        return readOrEmpty(getDeepSeekInstructionsFile());
+    }
+
+    public void setDeepSeekInstructions(String instructions) throws IOException {
+        if (instructions.isBlank())
+            Files.deleteIfExists(getDeepSeekInstructionsFile());
+        else
+            Files.writeString(getDeepSeekInstructionsFile(), instructions.strip(), StandardCharsets.UTF_8);
+    }
+
+    private Path getDeepSeekInstructionsFile() {
+        return new File(getImageFolder(), pdfHash + ".deepseek").toPath();
+    }
+
+    /** The key saved in Settings, else the DEEPSEEK_API_KEY environment variable, else "". */
+    public static String getDeepSeekApiKey() {
+        String saved = readOrEmpty(getDeepSeekApiKeyFile());
+        if (!saved.isEmpty())
+            return saved;
+        String env = System.getenv("DEEPSEEK_API_KEY");
+        return env == null ? "" : env.strip();
+    }
+
+    public static void setDeepSeekApiKey(String key) throws IOException {
+        Path file = getDeepSeekApiKeyFile();
+        Files.deleteIfExists(file);
+        if (key.isBlank())
+            return;
+        // Readable by the user only, from the moment it exists.
+        if (file.getFileSystem().supportedFileAttributeViews().contains("posix"))
+            Files.createFile(file, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+        Files.writeString(file, key.strip(), StandardCharsets.UTF_8);
+    }
+
+    private static Path getDeepSeekApiKeyFile() {
+        return new File(getBaseFolder(), isTest ? "deepseek-api-key-test" : "deepseek-api-key").toPath();
+    }
+
+    private static String readOrEmpty(Path file) {
+        if (!Files.exists(file))
+            return "";
+        try {
+            return Files.readString(file, StandardCharsets.UTF_8).strip();
+        } catch (IOException e) {
+            System.err.println("Could not read " + file + ": " + e.getMessage());
+            return "";
         }
     }
 

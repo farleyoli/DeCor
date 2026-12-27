@@ -7,7 +7,11 @@ import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.event.MouseWheelListener;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.io.*;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
@@ -28,6 +32,7 @@ public class MainContainer extends JFrame {
     private JLabel sessionCardCountLabel;
     private JLabel zoomLabel;
     private JLabel imageQuestionLabel;
+    private JLabel deepSeekLabel;
 
     public MainContainer() {
         this(null);
@@ -38,7 +43,13 @@ public class MainContainer extends JFrame {
 
         createDirectories();
 
-        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent e) {
+                exit();
+            }
+        });
 
         if (pdfNameParam == null)
             pdfName = fetchPdfName(false);
@@ -56,6 +67,7 @@ public class MainContainer extends JFrame {
         config.setPdfName(pdfName);
 
         book = new Book(hash);
+        book.getDelegatedCards().setChangeListener(this::updateDeepSeekStatus);
         book.setLayout(new BoxLayout(book, BoxLayout.Y_AXIS));
         scrollPane = new JScrollPane(book);
         scrollPane.getVerticalScrollBar().setUnitIncrement(scrollPaneMouseIncrement);
@@ -493,6 +505,59 @@ public class MainContainer extends JFrame {
         }
     }
 
+    private void updateDeepSeekStatus() {
+        DelegatedCards delegated = book.getDelegatedCards();
+        int failed = delegated.getFailed().size();
+        int writing = delegated.size() - failed;
+        String text = writing > 0 ? "DeepSeek: " + writing + " writing" : "DeepSeek:";
+        if (failed > 0)
+            text += (writing > 0 ? ", " : " ") + failed + " failed (click)";
+        deepSeekLabel.setText(text);
+        deepSeekLabel.setForeground(failed > 0 ? Color.RED : new Color(200, 150, 0));
+        deepSeekLabel.setVisible(delegated.size() > 0);
+    }
+
+    // Cards that DeepSeek could not write after their dialog was confirmed: let the user decide about each.
+    private void resolveFailedDeepSeekCards() {
+        DelegatedCards delegated = book.getDelegatedCards();
+        for (DelegatedCards.Entry entry : delegated.getFailed()) {
+            String[] options = {"Try again", "Write it myself", "Discard", "Later"};
+            int choice = JOptionPane.showOptionDialog(this,
+                    "DeepSeek could not write the card for " + entry.region.describePages() + ".\n" + entry.getError(),
+                    "DeepSeek", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[0]);
+            if (choice == 0) {
+                delegated.retry(entry);
+            } else if (choice == 1) {
+                if (CardCreator.askForCards(entry.region, entry.getDrafts()))
+                    delegated.remove(entry);
+            } else if (choice == 2) {
+                delegated.remove(entry);
+            } else {
+                return;
+            }
+        }
+    }
+
+    /** Asks before leaving this book if DeepSeek still has cards to write for it. Returns whether to go on. */
+    private boolean confirmLeavingBook() {
+        // The window can be closed before the book has been loaded.
+        int unfinished = book == null ? 0 : book.getDelegatedCards().size();
+        if (unfinished == 0)
+            return true;
+        int result = JOptionPane.showConfirmDialog(this,
+                "Cards left to DeepSeek that are not created yet: " + unfinished + "\nLeave anyway and lose them?",
+                "DeepSeek", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+        if (result != JOptionPane.YES_OPTION)
+            return false;
+        book.getDelegatedCards().cancelAll();
+        return true;
+    }
+
+    private void exit() {
+        if (confirmLeavingBook())
+            System.exit(0);
+    }
+
     private void updateAnkiStatus() {
         new Thread(() -> {
             boolean connected = AnkiConnectHandler.getInstance(pdfManager != null ?
@@ -616,6 +681,7 @@ public class MainContainer extends JFrame {
         if (result != JOptionPane.YES_OPTION)
             return;
 
+        book.getDelegatedCards().cancelAll();  // they would write the deck file again
         String hash = pdfManager.getPdfHash();
 
         // Delete the PDF file
@@ -667,6 +733,15 @@ public class MainContainer extends JFrame {
         JMenuItem opacityItem = new JMenuItem("Dialog transparency...");
         settingsMenu.add(deckNameItem);
         settingsMenu.add(opacityItem);
+        JMenuItem deepSeekInstructionsItem = new JMenuItem("DeepSeek instructions for this PDF...");
+        JMenuItem deepSeekKeyItem = new JMenuItem("DeepSeek API key...");
+        settingsMenu.addSeparator();
+        settingsMenu.add(deepSeekInstructionsItem);
+        settingsMenu.add(deepSeekKeyItem);
+
+        deepSeekInstructionsItem.addActionListener(e ->
+                DeepSeekSettings.askForInstructions(this, pdfManager.getPdfHash(), pdfName));
+        deepSeekKeyItem.addActionListener(e -> DeepSeekSettings.askForApiKey(this));
 
         deckNameItem.addActionListener(e -> {
             changeAnkiDeckName();
@@ -692,6 +767,17 @@ public class MainContainer extends JFrame {
         menuBar.add(settingsMenu);
 
         menuBar.add(Box.createHorizontalGlue());
+        deepSeekLabel = new JLabel();
+        deepSeekLabel.setFont(deepSeekLabel.getFont().deriveFont(Font.PLAIN, 11f));
+        deepSeekLabel.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 15));
+        deepSeekLabel.setVisible(false);
+        deepSeekLabel.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                resolveFailedDeepSeekCards();
+            }
+        });
+        menuBar.add(deepSeekLabel);
         imageQuestionLabel = new JLabel();
         imageQuestionLabel.setFont(imageQuestionLabel.getFont().deriveFont(Font.PLAIN, 11f));
         imageQuestionLabel.setVisible(false);
@@ -716,6 +802,8 @@ public class MainContainer extends JFrame {
         menuBar.add(Box.createHorizontalStrut(10));
 
         openItem.addActionListener(e -> {
+            if (!confirmLeavingBook())
+                return;
             dispose(); // Close/delete the current JFrame
             EventQueue.invokeLater(() -> {
                 pdfName = "";
@@ -730,7 +818,7 @@ public class MainContainer extends JFrame {
         });
 
         exitItem.addActionListener(e -> {
-            System.exit(0);
+            exit();
         });
 
         saveItem.addActionListener(e -> {

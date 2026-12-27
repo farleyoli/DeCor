@@ -12,6 +12,7 @@ import java.net.URISyntaxException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -65,6 +66,7 @@ public class AnkiConnectHandler {
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(new URI(address))
                     .headers("Content-Type", "text/plain;charset=UTF-8")
+                    .timeout(Duration.ofSeconds(60))
                     .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
                     .build();
             HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
@@ -116,6 +118,33 @@ public class AnkiConnectHandler {
             }
         }
         return cardKeys;
+    }
+
+    /** Fronts of the newest DeCor notes in a deck (and its subdecks), newest first. */
+    public List<String> getRecentFronts(String deckName, String modelName, int limit) throws IOException {
+        String query = "\"deck:" + deckName.replace("\\", "\\\\").replace("\"", "\\\"") + "\" \"note:" + modelName + "\"";
+        Object found = invoke("findNotes", new JSONObject().put("query", query));
+        if (!(found instanceof JSONArray))
+            throw new IOException("Unexpected AnkiConnect response to findNotes");
+        List<Long> ids = new ArrayList<>();
+        for (Object id : (JSONArray) found)
+            ids.add(((Number) id).longValue());
+        ids.sort(Comparator.reverseOrder());  // note ids are creation times
+        if (ids.size() > limit)
+            ids = ids.subList(0, limit);
+        if (ids.isEmpty())
+            return new ArrayList<>();
+        Object infos = invoke("notesInfo", new JSONObject().put("notes", new JSONArray(ids)));
+        if (!(infos instanceof JSONArray))
+            throw new IOException("Unexpected AnkiConnect response to notesInfo");
+        List<String> fronts = new ArrayList<>();
+        for (Object info : (JSONArray) infos) {
+            JSONObject fields = info instanceof JSONObject ? ((JSONObject) info).optJSONObject("fields") : null;
+            JSONObject front = fields == null ? null : fields.optJSONObject("front");
+            if (front != null)
+                fronts.add(front.optString("value", ""));
+        }
+        return fronts;
     }
 
     /** Deletes a file from Anki's media folder (AnkiConnect moves it to Anki's media trash). */

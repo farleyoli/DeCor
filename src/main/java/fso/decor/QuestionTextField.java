@@ -15,7 +15,9 @@ class QuestionTextField extends JTextArea {
 
         KeyAdapter keyAdapter = new KeyAdapter() { // ctrl+enter = OK
             public void keyPressed(KeyEvent e) {
-                if ((e.getKeyCode() == KeyEvent.VK_ENTER) && ((e.getModifiersEx() & KeyEvent.CTRL_DOWN_MASK) != 0)) {
+                // Plain Enter is also OK while DeepSeek fills the field in, as nothing can be typed then.
+                if ((e.getKeyCode() == KeyEvent.VK_ENTER)
+                        && ((e.getModifiersEx() & KeyEvent.CTRL_DOWN_MASK) != 0 || !isEditable())) {
                     JOptionPane pane = getOptionPane((Component) e.getSource());
                     if (pane != null) {
                         pane.setValue(JOptionPane.OK_OPTION);
@@ -29,7 +31,7 @@ class QuestionTextField extends JTextArea {
         addKeyListener(new KeyAdapter() {
             @Override
             public void keyPressed(KeyEvent e) {
-                if (e.getKeyCode() == KeyEvent.VK_ENTER) {
+                if (e.getKeyCode() == KeyEvent.VK_ENTER && isEditable()) {
                     if (!e.isShiftDown()) {  // If SHIFT is not held, insert line break
                         insert("\n", getCaretPosition());
                         e.consume();  // Prevent the dialog from closing

@@ -3,6 +3,7 @@ package fso.decor;
 import javax.imageio.ImageIO;
 import javax.swing.*;
 import java.awt.*;
+import java.awt.event.ActionEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.image.BufferedImage;
@@ -13,22 +14,29 @@ import java.util.List;
 
 class CardCreationDialog {
 
-    static List<Pair<String, String>> showQuestionDialog() {
+    static class Result {
+        final List<Pair<String, String>> cards;
+        final DeepSeekJob pendingJob;  // not null if DeepSeek was still writing the cards when OK was pressed
+
+        private Result(List<Pair<String, String>> cards, DeepSeekJob pendingJob) {
+            this.cards = cards;
+            this.pendingJob = pendingJob;
+        }
+    }
+
+    /** Asks for the cards of a region, starting from the given drafts. Returns null if canceled. */
+    static Result show(CardRegion region, List<Pair<String, String>> drafts) {
         Dimension screenSize = Toolkit.getDefaultToolkit().getScreenSize();
         int width = screenSize.width / 3;
         int height = screenSize.height / 3;
-        return show("Create Card", "Question:", "Extra:", null, width, height);
+        if (region.questionImage != null)
+            return show("Create Card (Image Question)", "Question text (optional):", "Answer:", region, drafts, width, height);
+        return show("Create Card", "Question:", "Extra:", region, drafts, width, height);
     }
 
-    static List<Pair<String, String>> showImageQuestionDialog(File imageFile) {
-        Dimension screenSize = Toolkit.getDefaultToolkit().getScreenSize();
-        int width = screenSize.width / 3;
-        int height = screenSize.height / 3;
-        return show("Create Card (Image Question)", "Question text (optional):", "Answer:", imageFile, width, height);
-    }
-
-    private static List<Pair<String, String>> show(String title, String frontLabel, String backLabel,
-                                                   File imageFile, int width, int height) {
+    private static Result show(String title, String frontLabel, String backLabel, CardRegion region,
+                               List<Pair<String, String>> drafts, int width, int height) {
+        File imageFile = region.questionImage;
         JPanel panel = new JPanel(new GridBagLayout());
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.gridwidth = GridBagConstraints.REMAINDER;
@@ -87,6 +95,7 @@ class CardCreationDialog {
             });
         };
         addRow.run();
+        fillRows(rows, addRow, drafts);
 
         JButton plusButton = new PlusButton();
         plusButton.addActionListener(e -> addRow.run());
@@ -96,6 +105,11 @@ class CardCreationDialog {
         gbc.anchor = GridBagConstraints.CENTER;
         panel.add(plusButton, gbc);
 
+        DeepSeekBar deepSeekBar = new DeepSeekBar(region, rows, addRow, plusButton);
+        gbc.gridx = 0; gbc.gridy = gridy++;
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+        panel.add(deepSeekBar, gbc);
+
         JOptionPane pane = new JOptionPane(panel, JOptionPane.PLAIN_MESSAGE, JOptionPane.OK_CANCEL_OPTION) {
             // JOptionPane focuses its default button (OK) once the dialog first gains focus, which overrode any
             // earlier focus request; focus the first question box instead so typing can start right away.
@@ -104,6 +118,8 @@ class CardCreationDialog {
                 rows.get(0).frontField.requestFocusInWindow();
             }
         };
+
+        deepSeekBar.attachTo(pane);
 
         float opacity = GlobalConfig.getDialogOpacity();
         JDialog dialog;
@@ -145,6 +161,7 @@ class CardCreationDialog {
         dialog.dispose();
 
         if (result != JOptionPane.OK_OPTION) {
+            deepSeekBar.cancel();
             return null;
         }
 
@@ -152,7 +169,129 @@ class CardCreationDialog {
         for (Row row : rows) {
             results.add(row.getResult());
         }
-        return results;
+        return new Result(results, deepSeekBar.job);
+    }
+
+    private static void fillRows(List<Row> rows, Runnable addRow, List<Pair<String, String>> cards) {
+        while (rows.size() < cards.size())
+            addRow.run();
+        for (int i = 0; i < cards.size(); i++) {
+            rows.get(i).frontField.setText(cards.get(i).first);
+            rows.get(i).backField.setText(cards.get(i).second);
+        }
+    }
+
+    /**
+     * The button that has DeepSeek fill in the rows. Until it answers, the rows can't be edited, but the dialog can
+     * already be confirmed: the job is then handed to the caller, which creates the cards when it is done.
+     */
+    private static class DeepSeekBar extends JPanel {
+        private static final String FILL = "Fill with DeepSeek";
+        private static final String SHORTCUT = "control D";
+
+        private final CardRegion region;
+        private final List<Row> rows;
+        private final Runnable addRow;
+        private final JButton plusButton;
+        private final JButton button = new JButton(FILL);
+        private final JLabel status = new JLabel(" ");
+        private JOptionPane pane;
+        DeepSeekJob job;  // null unless DeepSeek is writing
+
+        DeepSeekBar(CardRegion region, List<Row> rows, Runnable addRow, JButton plusButton) {
+            super(new BorderLayout(8, 0));
+            this.region = region;
+            this.rows = rows;
+            this.addRow = addRow;
+            this.plusButton = plusButton;
+            button.setToolTipText("Ctrl+D. Anything already typed is used as a draft.");
+            button.addActionListener(e -> toggle());
+            add(button, BorderLayout.WEST);
+            add(status, BorderLayout.CENTER);
+        }
+
+        void attachTo(JOptionPane pane) {
+            this.pane = pane;
+            pane.getInputMap(WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(SHORTCUT), "deepseek");
+            pane.getActionMap().put("deepseek", new AbstractAction() {
+                @Override
+                public void actionPerformed(ActionEvent e) {
+                    if (job == null)
+                        toggle();
+                }
+            });
+        }
+
+        private void toggle() {
+            if (job != null) {
+                cancel();
+                finish(" ", false);
+                return;
+            }
+            if (GlobalConfig.getDeepSeekApiKey().isEmpty() && !DeepSeekSettings.askForApiKey(this))
+                return;
+
+            // Blank rows are dropped, so that the answers line up with the rows they were drafted in.
+            List<Pair<String, String>> drafts = new ArrayList<>();
+            for (Row row : rows) {
+                Pair<String, String> draft = row.getResult();
+                if (!draft.first.isBlank() || !draft.second.isBlank())
+                    drafts.add(draft);
+            }
+            for (Row row : rows)
+                row.clear();
+            fillRows(rows, addRow, drafts);
+
+            setEditable(false);
+            button.setText("Stop");
+            showStatus("Writing... press OK to finish in the background", false);
+            job = region.askDeepSeek(drafts);
+            job.setHandlers(cards -> {
+                if (isConfirmed())
+                    return false;  // the caller takes over
+                fillRows(rows, addRow, cards);
+                finish("Done. Edit if needed, then press OK", false);
+                return true;
+            }, error -> {
+                if (isConfirmed())
+                    return false;
+                finish(error, true);
+                return true;
+            });
+            rows.get(0).frontField.requestFocusInWindow();
+        }
+
+        private boolean isConfirmed() {
+            return Integer.valueOf(JOptionPane.OK_OPTION).equals(pane.getValue());
+        }
+
+        void cancel() {
+            if (job != null)
+                job.cancel();
+            job = null;
+        }
+
+        private void finish(String message, boolean isError) {
+            job = null;
+            button.setText(FILL);
+            setEditable(true);
+            showStatus(message, isError);
+            rows.get(0).frontField.requestFocusInWindow();
+        }
+
+        private void showStatus(String message, boolean isError) {
+            status.setText(message);
+            status.setToolTipText(isError ? message : null);
+            status.setForeground(isError ? Color.RED : Color.GRAY);
+        }
+
+        private void setEditable(boolean editable) {
+            plusButton.setEnabled(editable);
+            for (Row row : rows) {
+                row.frontField.setEditable(editable);
+                row.backField.setEditable(editable);
+            }
+        }
     }
 
     private static class Row extends JPanel {
@@ -189,6 +328,11 @@ class CardCreationDialog {
             gbc.gridy = 3; gbc.weighty = 0.5;
             gbc.fill = GridBagConstraints.BOTH;
             add(backScroll, gbc);
+        }
+
+        void clear() {
+            frontField.setText("");
+            backField.setText("");
         }
 
         Pair<String, String> getResult() {

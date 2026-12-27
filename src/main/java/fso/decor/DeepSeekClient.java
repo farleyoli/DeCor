@@ -1,0 +1,226 @@
+package fso.decor;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Asks DeepSeek to write the front (and, rarely, the back) of cards for a region of a PDF. */
+public class DeepSeekClient {
+    static final String DEFAULT_ADDRESS = "https://api.deepseek.com/chat/completions";
+    // The only DeepSeek chat model that accepts images.
+    static final String MODEL = "deepseek-flash";
+    private static final int MAX_ATTEMPTS = 3;
+
+    // Replies use tags rather than JSON: LaTeX backslashes are routinely mis-escaped inside JSON strings
+    // (\frac silently becomes a form feed followed by "rac").
+    private static final Pattern CARD = Pattern.compile("<card>(.*?)</card>", Pattern.DOTALL);
+    private static final Pattern FRONT = Pattern.compile("<front>(.*?)</front>", Pattern.DOTALL);
+    private static final Pattern BACK = Pattern.compile("<back>(.*?)</back>", Pattern.DOTALL);
+    // Card fields are HTML, so any "<" that isn't simple formatting (e.g. a < b in a formula) must be escaped.
+    private static final Pattern STRAY_LESS_THAN =
+            Pattern.compile("<(?!/?(?:br|b|i|u|sub|sup|code|pre)\\s*/?>)", Pattern.CASE_INSENSITIVE);
+
+    static final String SYSTEM_PROMPT = String.join("\n",
+            "You write Anki flashcards for a reader who marks regions of a PDF.",
+            "When a card is reviewed, the front is shown first; the answer is the marked region of the page itself,",
+            "displayed as an image. So the front only has to name or ask for what the region says, and the back is",
+            "normally left empty.",
+            "",
+            "How to write the front:",
+            "- Mathematical or otherwise formal content: 'Def: ...' for a definition or notation, 'Prop: ...' for any",
+            "  proposition, theorem, lemma, corollary, formula or property. Follow with a short, specific name of the",
+            "  thing, not a full sentence. Examples: 'Def: covariance of \\( X \\) and \\( Y \\)', 'Prop: put-call parity',",
+            "  'Prop: integral of \\( f(\\alpha x + \\beta) \\)', 'Def: \\( f(x) = O(g(x)) \\) as \\( x \\) tends to \\( a \\)'.",
+            "- A worked example or exercise: the front is exactly 'eg'.",
+            "- Anything else (prose, programming, history, languages, ...): an ordinary short question or prompt,",
+            "  without the Def/Prop prefix.",
+            "- Never give the answer away: do not state the formula, value or conclusion that the reader must recall.",
+            "- Make it specific enough that only this region answers it.",
+            "- Write in the language of the document.",
+            "- Write math as LaTeX between \\( and \\), never between dollar signs. Use \\lt and \\gt for < and >.",
+            "- No Markdown.",
+            "",
+            "Leave the back empty unless the region alone does not answer the front, or the instructions ask for it.",
+            "Write exactly one card for the region, unless it clearly contains several separate definitions or",
+            "propositions that should be recalled separately, or the reader's drafts or instructions ask otherwise.",
+            "",
+            "Reply with nothing but the cards, in this format:",
+            "<card><front>front text</front><back></back></card>");
+
+    /** Everything DeepSeek is told about one region. Images are JPEG files. */
+    static class Request {
+        final List<byte[]> regionImages = new ArrayList<>();
+        byte[] questionImage;  // set if the front of the card is already an image cut out by the user
+        String pageText = "";
+        String instructions = "";
+        List<String> exampleFronts = new ArrayList<>();
+        List<Pair<String, String>> drafts = new ArrayList<>();
+    }
+
+    private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build();
+    private final URI address;
+
+    DeepSeekClient() {
+        // The property lets the app be tried against a stand-in server.
+        this(URI.create(System.getProperty("decor.deepseek.address", DEFAULT_ADDRESS)));
+    }
+
+    DeepSeekClient(URI address) {
+        this.address = address;
+    }
+
+    /** Blocks until DeepSeek answers. Errors have messages that can be shown to the user. */
+    List<Pair<String, String>> writeCards(String apiKey, Request request) throws IOException, InterruptedException {
+        HttpRequest http;
+        try {
+            http = HttpRequest.newBuilder(address)
+                    .timeout(Duration.ofSeconds(90))
+                    .header("Content-Type", "application/json")
+                    .header("Authorization", "Bearer " + apiKey)
+                    .POST(HttpRequest.BodyPublishers.ofString(buildBody(request).toString()))
+                    .build();
+        } catch (IllegalArgumentException e) {
+            // Not chained: the original message contains the key.
+            throw new IOException("The DeepSeek API key contains invalid characters. Check it in Settings.");
+        }
+
+        for (int attempt = 1; ; attempt++) {
+            String error;
+            try {
+                HttpResponse<String> response = client.send(http, HttpResponse.BodyHandlers.ofString());
+                int status = response.statusCode();
+                if (status == 200)
+                    return parseReply(response.body());
+                error = describeError(status, response.body());
+                if (status != 429 && status < 500)
+                    throw new FatalException(error);
+            } catch (FatalException e) {
+                throw e;
+            } catch (IOException e) {
+                error = "Could not reach DeepSeek: " + (e.getMessage() == null ? e.toString() : e.getMessage());
+            }
+            if (attempt == MAX_ATTEMPTS)
+                throw new IOException(error);
+            Thread.sleep(2000L * attempt);
+        }
+    }
+
+    /** An error that trying again won't fix. */
+    private static class FatalException extends IOException {
+        FatalException(String message) {
+            super(message);
+        }
+    }
+
+    static JSONObject buildBody(Request request) {
+        JSONArray content = new JSONArray();
+        content.put(text("The marked region of the PDF:"));
+        for (byte[] image : request.regionImages)
+            content.put(image(image));
+        if (request.questionImage != null) {
+            content.put(text("The front of the card already shows the following image, cut out by the reader. Write a short "
+                    + "text to go with it on the front:"));
+            content.put(image(request.questionImage));
+        }
+
+        StringBuilder rest = new StringBuilder();
+        if (!request.pageText.isBlank())
+            rest.append("Text of the page(s) around the region, only as context (formulas may be garbled):\n<<<\n")
+                    .append(request.pageText.strip()).append("\n>>>\n\n");
+        if (!request.exampleFronts.isEmpty()) {
+            rest.append("Fronts of cards the reader already has in this deck. Match their style:\n");
+            for (String front : request.exampleFronts)
+                rest.append("- ").append(front).append("\n");
+            rest.append("\n");
+        }
+        if (!request.drafts.isEmpty()) {
+            rest.append("The reader already typed the following drafts. Return exactly one finished card for each, in the "
+                    + "same order, completing or correcting it and keeping what it asks about:\n");
+            for (Pair<String, String> draft : request.drafts)
+                rest.append("<card><front>").append(draft.first).append("</front><back>").append(draft.second)
+                        .append("</back></card>\n");
+            rest.append("\n");
+        }
+        if (!request.instructions.isBlank())
+            rest.append("Extra instructions from the reader for this deck. They take precedence over the general rules, "
+                    + "except for the reply format:\n").append(request.instructions.strip()).append("\n\n");
+        rest.append("Write the card for the marked region.");
+        content.put(text(rest.toString()));
+
+        return new JSONObject()
+                .put("model", MODEL)
+                .put("thinking", new JSONObject().put("type", "disabled"))
+                .put("temperature", 0.3)
+                .put("max_tokens", 4000)
+                .put("messages", new JSONArray()
+                        .put(new JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
+                        .put(new JSONObject().put("role", "user").put("content", content)));
+    }
+
+    private static JSONObject text(String text) {
+        return new JSONObject().put("type", "text").put("text", text);
+    }
+
+    private static JSONObject image(byte[] jpeg) {
+        String url = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(jpeg);
+        return new JSONObject().put("type", "image_url").put("image_url", new JSONObject().put("url", url));
+    }
+
+    private static List<Pair<String, String>> parseReply(String body) throws IOException {
+        String content;
+        try {
+            content = new JSONObject(body).getJSONArray("choices").getJSONObject(0)
+                    .getJSONObject("message").optString("content", "");
+        } catch (JSONException e) {
+            throw new IOException("DeepSeek sent an unexpected reply", e);
+        }
+        List<Pair<String, String>> cards = parseCards(content);
+        if (cards.isEmpty())
+            throw new IOException("DeepSeek replied without a card");
+        return cards;
+    }
+
+    static List<Pair<String, String>> parseCards(String content) {
+        List<Pair<String, String>> cards = new ArrayList<>();
+        Matcher card = CARD.matcher(content);
+        while (card.find()) {
+            String front = field(FRONT, card.group(1));
+            if (!front.isEmpty())
+                cards.add(new Pair<>(front, field(BACK, card.group(1))));
+        }
+        return cards;
+    }
+
+    private static String field(Pattern pattern, String card) {
+        Matcher matcher = pattern.matcher(card);
+        return matcher.find() ? STRAY_LESS_THAN.matcher(matcher.group(1).strip()).replaceAll("&lt;") : "";
+    }
+
+    private static String describeError(int status, String body) {
+        switch (status) {
+            case 401: return "DeepSeek rejected the API key. Check it in Settings.";
+            case 402: return "The DeepSeek account has no balance left.";
+            case 429: return "DeepSeek's rate limit was reached.";
+            default:
+        }
+        String detail = "";
+        try {
+            detail = ": " + new JSONObject(body).getJSONObject("error").getString("message");
+        } catch (JSONException ignored) {
+            // No readable explanation; the status code has to do.
+        }
+        return "DeepSeek returned error " + status + detail;
+    }
+}

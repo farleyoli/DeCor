@@ -12,6 +12,7 @@ Browse a PDF page-by-page, click to mark card regions, type your question and an
 - **Lazy rendering** — Pages are rendered on demand and cached as JPGs, keeping memory usage low even for large PDFs
 - **Direct Anki sync** — Cards are sent to Anki immediately on creation (if connected) via [AnkiConnect](https://ankiweb.net/shared/info/2055492159); also available via Ctrl+A
 - **Custom Anki deck names** — Choose which Anki deck a PDF's cards are synced to; the choice is remembered per PDF
+- **Cards written by DeepSeek** — Optionally let DeepSeek write a card from the marked region, either to edit before saving or in the background while you keep reading
 - **Custom Anki note type** — The "DeCor" model is auto-created on first sync, with a back template that displays the surrounding PDF pages with the card region highlighted
 - **Cross-platform** — Works on Linux, Windows, and macOS
 
@@ -57,6 +58,17 @@ Or run directly with Gradle:
 6. Press **Ctrl+S** to save your deck to disk
 7. Use **Settings → Anki deck name...** to choose a different Anki deck for the open PDF; the name is remembered the next time you open that PDF
 
+### Writing cards with DeepSeek
+
+In the card dialog, press **Fill with DeepSeek** (or `Ctrl+D`). The first time, you are asked for an API key (also under **Settings → DeepSeek API key...**, or the `DEEPSEEK_API_KEY` environment variable).
+
+- Wait for the fields to be filled in, edit them if needed and press OK; or
+- press OK right away: the card is created in the background when DeepSeek is done. The menu bar shows how many cards are being written; if one fails, click there to try again or write it yourself.
+
+Anything typed before pressing the button is used as a draft. **Settings → DeepSeek instructions for this PDF...** adds optional instructions, remembered per PDF.
+
+DeepSeek is sent an image of the marked region, the text of its pages, the fronts of recent cards in the same Anki deck (as style examples), your draft and your instructions.
+
 ### Keyboard shortcuts
 
 | Key | Action |
@@ -65,6 +77,7 @@ Or run directly with Gradle:
 | `d` / `u` | Scroll down / up (large) |
 | `Ctrl+S` | Save deck |
 | `Ctrl+A` | Save and sync to Anki |
+| `Ctrl+D` (card dialog) | Fill with DeepSeek |
 | `Ctrl+Click` | Delete a card at that position |
 
 ### Data locations
