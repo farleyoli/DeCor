@@ -1,21 +1,27 @@
 package fso.decor;
 
 import com.sun.net.httpserver.HttpServer;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -174,6 +180,49 @@ class DeepSeekTest {
     void examplesSkipEgImagesAndDuplicates() {
         assertEquals(List.of("Def: basis"), CardRegion.pickExamples(
                 List.of("eg", "eg<br>", "Def: basis<br>", "Def: basis", "<img src=\"x.jpg\">")));
+    }
+
+    @Test
+    void contextPagesAreSentBeforeTheRegion() {
+        DeepSeekClient.Request request = new DeepSeekClient.Request();
+        request.regionImages.add(new byte[]{1, 2, 3});
+        request.contextPages.add(new byte[]{4, 5, 6});
+        JSONArray content = DeepSeekClient.buildBody(request).getJSONArray("messages").getJSONObject(1)
+                .getJSONArray("content");
+        assertTrue(content.getJSONObject(1).getJSONObject("image_url").getString("url").endsWith(",BAUG"));
+        assertTrue(content.getJSONObject(3).getJSONObject("image_url").getString("url").endsWith(",AQID"));
+    }
+
+    @Test
+    void sendsTheConfiguredPagesWithinTheBook(@TempDir File folder) throws Exception {
+        File pdf = new File(folder, "book.pdf");
+        try (PDDocument document = new PDDocument()) {
+            for (int i = 0; i < 5; i++)
+                document.addPage(new PDPage(new PDRectangle(72, 72)));
+            document.save(pdf);
+        }
+        PdfManager pdfManager = new PdfManager(pdf, folder);
+        Book book = new Book(pdfManager.getPdfHash());
+        for (int i = 0; i < 5; i++)
+            book.addBlankPage(pdfManager);
+        try {
+            GlobalConfig.setDeepSeekContextPages(1, 1);
+            assertEquals(3, contextPages(book, 3, 3));
+            assertEquals(4, contextPages(book, 2, 3));
+            assertEquals(2, contextPages(book, 1, 1));
+            assertEquals(2, contextPages(book, 5, 5));
+            GlobalConfig.setDeepSeekContextPages(0, 2);
+            assertEquals(3, contextPages(book, 2, 2));
+        } finally {
+            Files.deleteIfExists(new File(GlobalConfig.getBaseFolder(), "deepseek-context-pages-test").toPath());
+        }
+        assertEquals(1, GlobalConfig.getDeepSeekPagesBefore());
+        assertEquals(1, GlobalConfig.getDeepSeekPagesAfter());
+    }
+
+    private static int contextPages(Book book, int startPage, int endPage) throws IOException {
+        return new CardRegion(book, startPage, 0.2, endPage, 0.8, null)
+                .buildRequest(List.of(), List.of()).contextPages.size();
     }
 
     @Test

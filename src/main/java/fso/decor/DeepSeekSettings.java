@@ -39,6 +39,28 @@ class DeepSeekSettings {
         }
     }
 
+    static void askForContextPages(Component parent) {
+        int max = GlobalConfig.MAX_DEEPSEEK_CONTEXT_PAGES;
+        JSpinner before = new JSpinner(new SpinnerNumberModel(GlobalConfig.getDeepSeekPagesBefore(), 0, max, 1));
+        JSpinner after = new JSpinner(new SpinnerNumberModel(GlobalConfig.getDeepSeekPagesAfter(), 0, max, 1));
+        JPanel spinners = new JPanel(new GridLayout(2, 2, 8, 6));
+        spinners.add(new JLabel("Pages before:"));
+        spinners.add(before);
+        spinners.add(new JLabel("Pages after:"));
+        spinners.add(after);
+        JPanel panel = new JPanel(new BorderLayout(0, 8));
+        panel.add(new JLabel("Whole pages sent to DeepSeek around the page of the marked region (all PDFs):"),
+                BorderLayout.NORTH);
+        panel.add(spinners, BorderLayout.WEST);
+        if (confirm(parent, panel, before, "DeepSeek context pages")) {
+            try {
+                GlobalConfig.setDeepSeekContextPages((Integer) before.getValue(), (Integer) after.getValue());
+            } catch (IOException e) {
+                showSaveError(parent, e);
+            }
+        }
+    }
+
     private static boolean confirm(Component parent, JPanel panel, JComponent focused, String title) {
         JOptionPane pane = new JOptionPane(panel, JOptionPane.PLAIN_MESSAGE, JOptionPane.OK_CANCEL_OPTION) {
             @Override

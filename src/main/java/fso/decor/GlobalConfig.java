@@ -206,6 +206,38 @@ public class GlobalConfig {
         return new File(getBaseFolder(), isTest ? "deepseek-api-key-test" : "deepseek-api-key").toPath();
     }
 
+    static final int MAX_DEEPSEEK_CONTEXT_PAGES = 10;
+
+    /** How many whole pages before the marked region DeepSeek is shown, besides the pages of the region. */
+    public static int getDeepSeekPagesBefore() {
+        return readDeepSeekContextPages()[0];
+    }
+
+    /** How many whole pages after the marked region DeepSeek is shown. */
+    public static int getDeepSeekPagesAfter() {
+        return readDeepSeekContextPages()[1];
+    }
+
+    public static void setDeepSeekContextPages(int before, int after) throws IOException {
+        Files.writeString(getDeepSeekContextPagesFile(), before + " " + after, StandardCharsets.UTF_8);
+    }
+
+    private static int[] readDeepSeekContextPages() {
+        String[] saved = readOrEmpty(getDeepSeekContextPagesFile()).split("\\s+");
+        int[] pages = {1, 1};
+        try {
+            for (int i = 0; saved.length == 2 && i < 2; i++)
+                pages[i] = Math.max(0, Math.min(MAX_DEEPSEEK_CONTEXT_PAGES, Integer.parseInt(saved[i])));
+        } catch (NumberFormatException e) {
+            return new int[]{1, 1};
+        }
+        return pages;
+    }
+
+    private static Path getDeepSeekContextPagesFile() {
+        return new File(getBaseFolder(), isTest ? "deepseek-context-pages-test" : "deepseek-context-pages").toPath();
+    }
+
     private static String readOrEmpty(Path file) {
         if (!Files.exists(file))
             return "";

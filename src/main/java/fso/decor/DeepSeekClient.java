@@ -40,17 +40,30 @@ public class DeepSeekClient {
             "",
             "How to write the front:",
             "- Mathematical or otherwise formal content: 'Def: ...' for a definition or notation, 'Prop: ...' for any",
-            "  proposition, theorem, lemma, corollary, formula or property. Follow with a short, specific name of the",
-            "  thing, not a full sentence. Examples: 'Def: covariance of \\( X \\) and \\( Y \\)', 'Prop: put-call parity',",
+            "  proposition, theorem, lemma, corollary, formula or property. Follow with a short, specific description of",
+            "  the thing, rarely a full sentence. Examples: 'Def: covariance of \\( X \\) and \\( Y \\)', 'Prop: put-call parity',",
             "  'Prop: integral of \\( f(\\alpha x + \\beta) \\)', 'Def: \\( f(x) = O(g(x)) \\) as \\( x \\) tends to \\( a \\)'.",
             "- A worked example or exercise: the front is exactly 'eg'.",
             "- Anything else (prose, programming, history, languages, ...): an ordinary short question or prompt,",
             "  without the Def/Prop prefix.",
-            "- Never give the answer away: do not state the formula, value or conclusion that the reader must recall.",
-            "- Make it specific enough that only this region answers it.",
+            "- The front must be understandable on its own. It is reviewed months later, among cards from other books, by",
+            "  someone who knows the subject but has not memorized this document's headings, numbering or private names.",
+            "  From the front alone it must be clear what has to be recalled.",
+            "- So do not simply copy the title the document gives something. Keep a name only if it is standard in the field",
+            "  (like put-call parity). If it is the author's own label, vague or just a number ('Theorem 2.3', 'Main estimate',",
+            "  'Second property'), say instead what the statement is about: which objects, in which situation, and what is",
+            "  asked about them (a formula, a condition, a bound, ...). Never refer to 'the model above', 'this section', etc.",
+            "- Introduce notation that is not standard, using the surrounding pages to find out what it means.",
+            "- Never give the answer away: do not state the formula, value or conclusion that the reader must recall. Say",
+            "  what is asked, not what the result is: 'Prop: sign of the vega of a call', not 'Prop: the vega of a call is",
+            "  positive'. If being clear and not giving the answer away conflict, name the topic and the kind of result.",
+            "- As short as these rules allow, and specific enough that only this region answers it.",
             "- Write in the language of the document.",
             "- Write math as LaTeX between \\( and \\), never between dollar signs. Use \\lt and \\gt for < and >.",
             "- No Markdown.",
+            "",
+            "Surrounding pages may be included. Use them only to understand the region (notation, assumptions, what a name",
+            "refers to); write cards only about the marked region.",
             "",
             "Leave the back empty unless the region alone does not answer the front, or the instructions ask for it.",
             "Write exactly one card for the region, unless it clearly contains several separate definitions or",
@@ -62,6 +75,7 @@ public class DeepSeekClient {
     /** Everything DeepSeek is told about one region. Images are JPEG files. */
     static class Request {
         final List<byte[]> regionImages = new ArrayList<>();
+        final List<byte[]> contextPages = new ArrayList<>();  // whole pages in order, including those of the region
         byte[] questionImage;  // set if the front of the card is already an image cut out by the user
         String pageText = "";
         String instructions = "";
@@ -126,7 +140,12 @@ public class DeepSeekClient {
 
     static JSONObject buildBody(Request request) {
         JSONArray content = new JSONArray();
-        content.put(text("The marked region of the PDF:"));
+        if (!request.contextPages.isEmpty()) {
+            content.put(text("Whole consecutive pages of the PDF around the marked region, only as context:"));
+            for (byte[] image : request.contextPages)
+                content.put(image(image));
+        }
+        content.put(text("The marked region of the PDF, which the card is about:"));
         for (byte[] image : request.regionImages)
             content.put(image(image));
         if (request.questionImage != null) {
@@ -137,10 +156,11 @@ public class DeepSeekClient {
 
         StringBuilder rest = new StringBuilder();
         if (!request.pageText.isBlank())
-            rest.append("Text of the page(s) around the region, only as context (formulas may be garbled):\n<<<\n")
+            rest.append("Text of the page(s) containing the region, only as context (formulas may be garbled):\n<<<\n")
                     .append(request.pageText.strip()).append("\n>>>\n\n");
         if (!request.exampleFronts.isEmpty()) {
-            rest.append("Fronts of cards the reader already has in this deck. Match their style:\n");
+            rest.append("Fronts of cards the reader already has in this deck. Match their style and "
+                    + "length, but the rules above come first:\n");
             for (String front : request.exampleFronts)
                 rest.append("- ").append(front).append("\n");
             rest.append("\n");

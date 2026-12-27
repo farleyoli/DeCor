@@ -737,7 +737,10 @@ public class MainContainer extends JFrame {
         JMenuItem deepSeekKeyItem = new JMenuItem("DeepSeek API key...");
         settingsMenu.addSeparator();
         settingsMenu.add(deepSeekInstructionsItem);
+        JMenuItem deepSeekPagesItem = new JMenuItem("DeepSeek context pages...");
+        settingsMenu.add(deepSeekPagesItem);
         settingsMenu.add(deepSeekKeyItem);
+        deepSeekPagesItem.addActionListener(e -> DeepSeekSettings.askForContextPages(this));
 
         deepSeekInstructionsItem.addActionListener(e ->
                 DeepSeekSettings.askForInstructions(this, pdfManager.getPdfHash(), pdfName));

@@ -50,7 +50,7 @@ class CardRegion {
         return new DeepSeekJob(drafts, () -> new DeepSeekClient().writeCards(apiKey, buildRequest(drafts, localFronts)));
     }
 
-    private DeepSeekClient.Request buildRequest(List<Pair<String, String>> drafts, List<String> localFronts)
+    DeepSeekClient.Request buildRequest(List<Pair<String, String>> drafts, List<String> localFronts)
             throws IOException {
         PdfManager pdfManager = book.getPdfManager();
         GlobalConfig config = GlobalConfig.getInstance(pdfManager.getPdfHash());
@@ -65,6 +65,14 @@ class CardRegion {
             if (file == null)
                 throw new IOException("Could not render page " + page);
             request.regionImages.add(crop(ImageIO.read(file), page == startPage ? start : 0, page == endPage ? end : 1));
+        }
+        int firstContextPage = Math.max(1, startPage - GlobalConfig.getDeepSeekPagesBefore());
+        int lastContextPage = Math.min(pdfManager.getNumberOfPages(), lastPage + GlobalConfig.getDeepSeekPagesAfter());
+        for (int page = firstContextPage; page <= lastContextPage; page++) {
+            File file = pdfManager.getPage(page - 1);
+            if (file == null)
+                throw new IOException("Could not render page " + page);
+            request.contextPages.add(Files.readAllBytes(file.toPath()));
         }
         if (questionImage != null)
             request.questionImage = Files.readAllBytes(questionImage.toPath());
