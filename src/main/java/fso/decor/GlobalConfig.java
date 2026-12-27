@@ -117,6 +117,10 @@ public class GlobalConfig {
         loadDeckName();
     }
 
+    static boolean isTestMode() {
+        return isTest;
+    }
+
     static void setTestMode(boolean value) {
         isTest = value;
     }

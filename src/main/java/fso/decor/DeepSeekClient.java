@@ -10,6 +10,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -119,10 +120,13 @@ public class DeepSeekClient {
         for (int attempt = 1; ; attempt++) {
             String error;
             try {
+                Instant sent = Instant.now();
                 HttpResponse<String> response = client.send(http, HttpResponse.BodyHandlers.ofString());
                 int status = response.statusCode();
-                if (status == 200)
+                if (status == 200) {
+                    DeepSeekUsage.record(response.body(), sent);  // billed even if the reply is unusable
                     return parseReply(response.body());
+                }
                 error = describeError(status, response.body());
                 if (status != 429 && status < 500)
                     throw new FatalException(error);

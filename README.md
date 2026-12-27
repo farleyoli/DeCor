@@ -69,6 +69,8 @@ Anything typed before pressing the button is used as a draft. **Settings → Dee
 
 **Settings → DeepSeek general instructions...** shows the instructions used for every PDF; edit them freely, or press **Back to default**.
 
+The menu bar shows what DeepSeek has cost this month (hover for the last request and the total). DeCor computes it from the tokens each request used and the prices built into it, so it is off if DeepSeek changes its prices.
+
 **Settings → DeepSeek context pages...** sets how many whole pages before and after the region are sent as context (one each by default).
 
 DeepSeek is sent images of the marked region, of its pages and of the context pages, the text of the region's pages, the fronts of recent cards in the same Anki deck (as style examples), your draft and your instructions.

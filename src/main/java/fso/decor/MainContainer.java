@@ -15,8 +15,10 @@ import java.awt.event.WindowEvent;
 import java.io.*;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 public class MainContainer extends JFrame {
@@ -33,6 +35,7 @@ public class MainContainer extends JFrame {
     private JLabel zoomLabel;
     private JLabel imageQuestionLabel;
     private JLabel deepSeekLabel;
+    private JLabel deepSeekCostLabel;
 
     public MainContainer() {
         this(null);
@@ -93,6 +96,7 @@ public class MainContainer extends JFrame {
         Timer cardCountTimer = new Timer(1000, e -> {
             updateSessionCardCount();
             updateImageQuestionStatus();
+            updateDeepSeekCost();
         });
         cardCountTimer.start();
     }
@@ -505,6 +509,15 @@ public class MainContainer extends JFrame {
         }
     }
 
+    private void updateDeepSeekCost() {
+        DeepSeekUsage.Summary cost = DeepSeekUsage.summarize(YearMonth.now());
+        deepSeekCostLabel.setVisible(cost.requests > 0);
+        deepSeekCostLabel.setText(String.format(Locale.US, "DeepSeek: $%.4f this month", cost.thisMonth));
+        deepSeekCostLabel.setToolTipText(String.format(Locale.US, "<html>Last request: $%.4f<br>All time: $%.4f "
+                + "(%d requests)<br>Computed from the tokens used and DeepSeek's prices as of %s</html>",
+                cost.last, cost.total, cost.requests, DeepSeekUsage.PRICES_AS_OF));
+    }
+
     private void updateDeepSeekStatus() {
         DelegatedCards delegated = book.getDelegatedCards();
         int failed = delegated.getFailed().size();
@@ -789,6 +802,12 @@ public class MainContainer extends JFrame {
         imageQuestionLabel.setVisible(false);
         menuBar.add(imageQuestionLabel);
         menuBar.add(Box.createHorizontalStrut(15));
+        deepSeekCostLabel = new JLabel();
+        deepSeekCostLabel.setFont(deepSeekCostLabel.getFont().deriveFont(Font.PLAIN, 11f));
+        deepSeekCostLabel.setForeground(Color.GRAY);
+        deepSeekCostLabel.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 15));
+        deepSeekCostLabel.setVisible(false);
+        menuBar.add(deepSeekCostLabel);
         zoomLabel = new JLabel("Zoom: 100%");
         zoomLabel.setFont(zoomLabel.getFont().deriveFont(Font.PLAIN, 11f));
         zoomLabel.setForeground(Color.GRAY);

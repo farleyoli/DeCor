@@ -22,6 +22,8 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.time.Instant;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -239,6 +241,38 @@ class DeepSeekTest {
             GlobalConfig.setDeepSeekRules(DeepSeekClient.DEFAULT_RULES);
         }
         assertEquals(DeepSeekClient.DEFAULT_RULES, GlobalConfig.getDeepSeekRules());
+    }
+
+    @Test
+    void costFollowsTokensAndPeakHours() {
+        Instant sunday = Instant.parse("2026-12-27T02:00:00Z");
+        Instant mondayPeak = Instant.parse("2026-12-28T02:00:00Z");
+        Instant mondayOffPeak = Instant.parse("2026-12-28T04:00:00Z");
+        assertEquals(0.753, DeepSeekUsage.cost(1_000_000, 1_000_000, 1_000_000, sunday), 1e-9);
+        assertEquals(1.506, DeepSeekUsage.cost(1_000_000, 1_000_000, 1_000_000, mondayPeak), 1e-9);
+        assertEquals(0.753, DeepSeekUsage.cost(1_000_000, 1_000_000, 1_000_000, mondayOffPeak), 1e-9);
+    }
+
+    @Test
+    void usageIsLoggedAndReadBack() throws IOException {
+        Files.deleteIfExists(DeepSeekUsage.getFile());
+        DeepSeekUsage.reload();
+        try {
+            DeepSeekUsage.record("{\"usage\":{\"prompt_tokens\":6000,\"prompt_cache_hit_tokens\":1000,"
+                    + "\"completion_tokens\":50}}", Instant.parse("2026-11-15T12:00:00Z"));
+            DeepSeekUsage.record("{\"usage\":{\"prompt_tokens\":1000,\"completion_tokens\":0}}",
+                    Instant.parse("2026-12-15T12:00:00Z"));
+            DeepSeekUsage.record("{}", Instant.now());
+            DeepSeekUsage.reload();
+            DeepSeekUsage.Summary summary = DeepSeekUsage.summarize(YearMonth.of(2026, 12));
+            assertEquals(2, summary.requests);
+            assertEquals(0.00015, summary.last, 1e-9);
+            assertEquals(0.00015, summary.thisMonth, 1e-9);
+            assertEquals(0.000783 + 0.00015, summary.total, 1e-9);
+        } finally {
+            Files.deleteIfExists(DeepSeekUsage.getFile());
+            DeepSeekUsage.reload();
+        }
     }
 
     @Test
