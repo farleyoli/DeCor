@@ -206,6 +206,24 @@ public class GlobalConfig {
         return new File(getBaseFolder(), isTest ? "deepseek-api-key-test" : "deepseek-api-key").toPath();
     }
 
+    /** The general instructions for DeepSeek (all PDFs): the user's version if there is one, else the default. */
+    public static String getDeepSeekRules() {
+        String saved = readOrEmpty(getDeepSeekRulesFile());
+        return saved.isEmpty() ? DeepSeekClient.DEFAULT_RULES : saved;
+    }
+
+    /** Blank or unchanged rules aren't stored, so that they follow later changes of the default. */
+    public static void setDeepSeekRules(String rules) throws IOException {
+        if (rules.isBlank() || rules.strip().equals(DeepSeekClient.DEFAULT_RULES.strip()))
+            Files.deleteIfExists(getDeepSeekRulesFile());
+        else
+            Files.writeString(getDeepSeekRulesFile(), rules.strip(), StandardCharsets.UTF_8);
+    }
+
+    private static Path getDeepSeekRulesFile() {
+        return new File(getBaseFolder(), isTest ? "deepseek-rules-test" : "deepseek-rules").toPath();
+    }
+
     static final int MAX_DEEPSEEK_CONTEXT_PAGES = 10;
 
     /** How many whole pages before the marked region DeepSeek is shown, besides the pages of the region. */

@@ -179,7 +179,7 @@ class DeepSeekTest {
     @Test
     void examplesSkipEgImagesAndDuplicates() {
         assertEquals(List.of("Def: basis"), CardRegion.pickExamples(
-                List.of("eg", "eg<br>", "Def: basis<br>", "Def: basis", "<img src=\"x.jpg\">")));
+                List.of("eg", "eg<br>", "eg - see proof", "Def: basis<br>", "Def: basis", "<img src=\"x.jpg\">")));
     }
 
     @Test
@@ -223,6 +223,22 @@ class DeepSeekTest {
     private static int contextPages(Book book, int startPage, int endPage) throws IOException {
         return new CardRegion(book, startPage, 0.2, endPage, 0.8, null)
                 .buildRequest(List.of(), List.of()).contextPages.size();
+    }
+
+    @Test
+    void editedRulesAreUsedAndCanBeReset() throws IOException {
+        assertEquals(DeepSeekClient.DEFAULT_RULES, GlobalConfig.getDeepSeekRules());
+        GlobalConfig.setDeepSeekRules("my rules");
+        try {
+            DeepSeekClient.Request request = new DeepSeekClient.Request();
+            request.rules = GlobalConfig.getDeepSeekRules();
+            String system = DeepSeekClient.buildBody(request).getJSONArray("messages").getJSONObject(0).getString("content");
+            assertTrue(system.startsWith("my rules"));
+            assertTrue(system.contains("<card><front>"));  // the reply format can't be edited away
+        } finally {
+            GlobalConfig.setDeepSeekRules(DeepSeekClient.DEFAULT_RULES);
+        }
+        assertEquals(DeepSeekClient.DEFAULT_RULES, GlobalConfig.getDeepSeekRules());
     }
 
     @Test

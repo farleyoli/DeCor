@@ -39,6 +39,32 @@ class DeepSeekSettings {
         }
     }
 
+    static void askForRules(Component parent) {
+        JTextArea area = new JTextArea(GlobalConfig.getDeepSeekRules(), 26, 80);
+        area.setLineWrap(true);
+        area.setWrapStyleWord(true);
+        area.setCaretPosition(0);
+        JButton reset = new JButton("Back to default");
+        reset.addActionListener(e -> {
+            area.setText(DeepSeekClient.DEFAULT_RULES);
+            area.setCaretPosition(0);
+        });
+        JPanel south = new JPanel(new BorderLayout(8, 0));
+        south.add(reset, BorderLayout.WEST);
+        south.add(new JLabel("Nothing is saved until you press OK."), BorderLayout.CENTER);
+        JPanel panel = new JPanel(new BorderLayout(0, 6));
+        panel.add(new JLabel("How DeepSeek should write cards (all PDFs):"), BorderLayout.NORTH);
+        panel.add(new JScrollPane(area), BorderLayout.CENTER);
+        panel.add(south, BorderLayout.SOUTH);
+        if (confirm(parent, panel, area, "DeepSeek general instructions")) {
+            try {
+                GlobalConfig.setDeepSeekRules(area.getText());
+            } catch (IOException e) {
+                showSaveError(parent, e);
+            }
+        }
+    }
+
     static void askForContextPages(Component parent) {
         int max = GlobalConfig.MAX_DEEPSEEK_CONTEXT_PAGES;
         JSpinner before = new JSpinner(new SpinnerNumberModel(GlobalConfig.getDeepSeekPagesBefore(), 0, max, 1));

@@ -67,6 +67,8 @@ In the card dialog, press **Fill with DeepSeek** (or `Ctrl+D`). The first time, 
 
 Anything typed before pressing the button is used as a draft. **Settings → DeepSeek instructions for this PDF...** adds optional instructions, remembered per PDF.
 
+**Settings → DeepSeek general instructions...** shows the instructions used for every PDF; edit them freely, or press **Back to default**.
+
 **Settings → DeepSeek context pages...** sets how many whole pages before and after the region are sent as context (one each by default).
 
 DeepSeek is sent images of the marked region, of its pages and of the context pages, the text of the region's pages, the fronts of recent cards in the same Anki deck (as style examples), your draft and your instructions.

@@ -32,7 +32,8 @@ public class DeepSeekClient {
     private static final Pattern STRAY_LESS_THAN =
             Pattern.compile("<(?!/?(?:br|b|i|u|sub|sup|code|pre)\\s*/?>)", Pattern.CASE_INSENSITIVE);
 
-    static final String SYSTEM_PROMPT = String.join("\n",
+    /** What the user can edit in Settings. The reply format is kept apart, as parsing depends on it. */
+    static final String DEFAULT_RULES = String.join("\n",
             "You write Anki flashcards for a reader who marks regions of a PDF.",
             "When a card is reviewed, the front is shown first; the answer is the marked region of the page itself,",
             "displayed as an image. So the front only has to name or ask for what the region says, and the back is",
@@ -43,7 +44,10 @@ public class DeepSeekClient {
             "  proposition, theorem, lemma, corollary, formula or property. Follow with a short, specific description of",
             "  the thing, rarely a full sentence. Examples: 'Def: covariance of \\( X \\) and \\( Y \\)', 'Prop: put-call parity',",
             "  'Prop: integral of \\( f(\\alpha x + \\beta) \\)', 'Def: \\( f(x) = O(g(x)) \\) as \\( x \\) tends to \\( a \\)'.",
-            "- A worked example or exercise: the front is exactly 'eg'.",
+            "- A worked example or exercise: say what the problem is about, briefly and specifically, without the Def/Prop",
+            "  prefix.",
+            "- Never write 'eg' (or 'e.g.', 'example') as a front. Only the reader does that; if a draft the reader typed",
+            "  is 'eg', leave it exactly as it is.",
             "- Anything else (prose, programming, history, languages, ...): an ordinary short question or prompt,",
             "  without the Def/Prop prefix.",
             "- The front must be understandable on its own. It is reviewed months later, among cards from other books, by",
@@ -67,8 +71,9 @@ public class DeepSeekClient {
             "",
             "Leave the back empty unless the region alone does not answer the front, or the instructions ask for it.",
             "Write exactly one card for the region, unless it clearly contains several separate definitions or",
-            "propositions that should be recalled separately, or the reader's drafts or instructions ask otherwise.",
-            "",
+            "propositions that should be recalled separately, or the reader's drafts or instructions ask otherwise.");
+
+    private static final String REPLY_FORMAT = String.join("\n",
             "Reply with nothing but the cards, in this format:",
             "<card><front>front text</front><back></back></card>");
 
@@ -77,6 +82,7 @@ public class DeepSeekClient {
         final List<byte[]> regionImages = new ArrayList<>();
         final List<byte[]> contextPages = new ArrayList<>();  // whole pages in order, including those of the region
         byte[] questionImage;  // set if the front of the card is already an image cut out by the user
+        String rules = DEFAULT_RULES;
         String pageText = "";
         String instructions = "";
         List<String> exampleFronts = new ArrayList<>();
@@ -185,7 +191,7 @@ public class DeepSeekClient {
                 .put("temperature", 0.3)
                 .put("max_tokens", 4000)
                 .put("messages", new JSONArray()
-                        .put(new JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
+                        .put(new JSONObject().put("role", "system").put("content", request.rules + "\n\n" + REPLY_FORMAT))
                         .put(new JSONObject().put("role", "user").put("content", content)));
     }
 

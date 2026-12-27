@@ -57,6 +57,7 @@ class CardRegion {
 
         DeepSeekClient.Request request = new DeepSeekClient.Request();
         request.drafts = drafts;
+        request.rules = GlobalConfig.getDeepSeekRules();
         request.instructions = config.getDeepSeekInstructions();
 
         int lastPage = Math.min(endPage, startPage + MAX_IMAGES - 1);
@@ -95,7 +96,9 @@ class CardRegion {
         List<String> ret = new ArrayList<>();
         for (String front : fronts) {
             String clean = front.replace("<br>", " ").replace("&nbsp;", " ").strip();
-            // "eg" and image fronts say nothing about how to word a card
+            if (clean.matches("(?i)eg\\b.*"))
+                continue;  // only the user writes these
+            // Very short and image fronts say nothing about how to word a card
             if (clean.length() < 4 || clean.contains("<img") || clean.length() > 300 || ret.contains(clean))
                 continue;
             ret.add(clean);
