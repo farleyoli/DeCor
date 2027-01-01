@@ -47,6 +47,10 @@ public class DeepSeekClient {
             "  'Prop: integral of \\( f(\\alpha x + \\beta) \\)', 'Def: \\( f(x) = O(g(x)) \\) as \\( x \\) tends to \\( a \\)'.",
             "- A worked example or exercise: say what the problem is about, briefly and specifically, without the Def/Prop",
             "  prefix.",
+            "- An exercise that asks to prove a stated result is different: the stated result is itself what the reader must",
+            "  recall, so writing it on the front ruins the card. Write 'Prop: ' and the name or a description of the result",
+            "  in words. For 'Show that |x + y| \\le |x| + |y|' write 'Prop: triangle inequality for real numbers', not",
+            "  'Prove that \\( |x + y| \\le |x| + |y| \\)'.",
             "- Never write 'eg' (or 'e.g.', 'example') as a front. Only the reader does that; if a draft the reader typed",
             "  is 'eg', leave it exactly as it is.",
             "- Anything else (prose, programming, history, languages, ...): an ordinary short question or prompt,",
@@ -58,10 +62,14 @@ public class DeepSeekClient {
             "  (like put-call parity). If it is the author's own label, vague or just a number ('Theorem 2.3', 'Main estimate',",
             "  'Second property'), say instead what the statement is about: which objects, in which situation, and what is",
             "  asked about them (a formula, a condition, a bound, ...). Never refer to 'the model above', 'this section', etc.",
+            "  A title that does describe the statement in words is a good cue: reuse its wording, without any code or number",
+            "  next to it, and add the subject if it is unclear without it.",
             "- Introduce notation that is not standard, using the surrounding pages to find out what it means.",
             "- Never give the answer away: do not state the formula, value or conclusion that the reader must recall. Say",
             "  what is asked, not what the result is: 'Prop: sign of the vega of a call', not 'Prop: the vega of a call is",
-            "  positive'. If being clear and not giving the answer away conflict, name the topic and the kind of result.",
+            "  positive'. This holds for every formula stated in the region, also in exercises: the front must be a cue in",
+            "  words from which the reader can reconstruct the formula, never the formula itself or a part that reveals it.",
+            "  For '(AB)^T = B^T A^T' write 'Prop: transpose of a product of matrices'. If being clear and not giving the answer away conflict, name the topic and the kind of result.",
             "- As short as these rules allow, and specific enough that only this region answers it.",
             "- Write in the language of the document.",
             "- Write math as LaTeX between \\( and \\), never between dollar signs. Use \\lt and \\gt for < and >.",
@@ -72,11 +80,17 @@ public class DeepSeekClient {
             "",
             "Leave the back empty unless the region alone does not answer the front, or the instructions ask for it.",
             "Write exactly one card for the region, unless it clearly contains several separate definitions or",
-            "propositions that should be recalled separately, or the reader's drafts or instructions ask otherwise.");
+            "propositions that should be recalled separately, or the reader's drafts or instructions ask otherwise.",
+            "A list of separately stated results, such as the parts a), b), c) of an exercise, gets one card per result.");
 
+    // The answer tag is ignored when parsing. Without thinking, the model copies the formula of a statement to be proved
+    // onto the front, however firmly it is told not to; having to write the answer down first prevents that.
     private static final String REPLY_FORMAT = String.join("\n",
             "Reply with nothing but the cards, in this format:",
-            "<card><front>front text</front><back></back></card>");
+            "<card><answer>answer</answer><front>front text</front><back></back></card>",
+            "The answer is what the reader must recall, in a few words or one formula: for a theorem or for an exercise that",
+            "asks to prove something, the statement itself (not its proof). It is not shown to the reader. The front asks",
+            "for that answer in words and must not contain it, unless a draft or the reader's extra instructions put it there.");
 
     /** Everything DeepSeek is told about one region. Images are JPEG files. */
     static class Request {
@@ -218,7 +232,8 @@ public class DeepSeekClient {
         if (!request.instructions.isBlank())
             rest.append("Extra instructions from the reader for this deck. They take precedence over the general rules, "
                     + "except for the reply format:\n").append(request.instructions.strip()).append("\n\n");
-        rest.append("Write the card for the marked region.");
+        rest.append("Write the card or cards for the marked region. No front may contain the formula in its answer, unless a "
+                + "draft or the extra instructions ask for it: name or describe the result in words instead.");
         content.put(text(rest.toString()));
 
         return new JSONObject()

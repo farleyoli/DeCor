@@ -236,7 +236,7 @@ class DeepSeekTest {
             request.rules = GlobalConfig.getDeepSeekRules();
             String system = DeepSeekClient.buildBody(request).getJSONArray("messages").getJSONObject(0).getString("content");
             assertTrue(system.startsWith("my rules"));
-            assertTrue(system.contains("<card><front>"));  // the reply format can't be edited away
+            assertTrue(system.contains("<card><answer>answer</answer><front>"));  // the reply format can't be edited away
         } finally {
             GlobalConfig.setDeepSeekRules(DeepSeekClient.DEFAULT_RULES);
         }
@@ -323,5 +323,14 @@ class DeepSeekTest {
         assertEquals("only\nquestions", config.getDeepSeekInstructions());
         config.setDeepSeekInstructions("");
         assertEquals("", config.getDeepSeekInstructions());
+    }
+
+    @Test
+    void answerWrittenBeforeTheFrontIsIgnored() {
+        List<Pair<String, String>> cards = DeepSeekClient.parseCards(
+                "<card><answer>\\( A \\Rightarrow A \\)</answer><front>Prop: self-implication</front><back></back></card>");
+        assertEquals(1, cards.size());
+        assertEquals("Prop: self-implication", cards.get(0).first);
+        assertEquals("", cards.get(0).second);
     }
 }
